@@ -43,6 +43,7 @@
       <button id="search">Berichten zoeken</button>
       <p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p>
       <p id="status" role="status"></p>
+      <p><span id="selectionCount">0 berichten geselecteerd</span> <button id="batchHandoff" disabled>Geselecteerde berichten importeren</button></p>
       <div id="results"></div>
     </section>
     <section class="panel">
@@ -68,6 +69,7 @@
       if(!session.data.session){location.replace('login.html');return}
       const $=id=>document.getElementById(id),scope='https://www.googleapis.com/auth/gmail.readonly';
       let token='',expires=0,tokenClient=null,currentText='';
+      const selectedEmails=new Map();
       $('clientId').value=localStorage.getItem('zwemer-gmail-client-id')||'';
       const status=t=>$('status').textContent=t;
       function connection(t){$('connection').textContent=t}
@@ -127,7 +129,7 @@
       $('search').onclick=async()=>{
         try{
           if(!token||Date.now()>expires-30000){status('Klik eerst op Verbinden.');return}
-          const q=query();$('results').replaceChildren();status('Berichten ophalen...');
+          const q=query();$('results').replaceChildren();selectedEmails.clear();updateSelectionCount();status('Berichten ophalen...');
           let page='',ids=[],pages=0;
           do{
             const params=new URLSearchParams({q,maxResults:'500'});if(page)params.set('pageToken',page);
@@ -141,11 +143,15 @@
             const data=await api('messages/'+encodeURIComponent(item.id)+'?format=full');
             const headers=data.payload?.headers||[],h=n=>headers.find(x=>x.name.toLowerCase()===n)?.value||'';
             if(!/(^|[<\s])noreply@cardmarket\.com([>\s]|$)/i.test(h('from')))continue;
-            const text=extract(data.payload||{}),btn=document.createElement('button');
+            const text=extract(data.payload||{}),subject=h('subject')||'(zonder onderwerp)',row=document.createElement('div'),label=document.createElement('label'),check=document.createElement('input'),btn=document.createElement('button');
+            check.type='checkbox';
+            check.setAttribute('aria-label','Selecteer '+subject);
+            check.onchange=()=>{if(check.checked)selectedEmails.set(item.id,{text,subject});else selectedEmails.delete(item.id);updateSelectionCount()};
+            label.append(check,document.createTextNode(' Selecteer'));
             btn.type='button';
-            btn.innerHTML='<strong>'+esc(h('subject')||'(zonder onderwerp)')+'</strong><br><small>'+esc(h('date'))+' · '+esc(h('from'))+'</small>';
-            btn.onclick=()=>{currentText=text;$('preview').value=text;$('selected').textContent=h('subject')+' · '+h('date')};
-            $('results').append(btn);loaded++;
+            btn.innerHTML='<strong>'+esc(subject)+'</strong><br><small>'+esc(h('date'))+' · '+esc(h('from'))+'</small>';
+            btn.onclick=()=>{currentText=text;$('preview').value=text;$('selected').textContent=subject+' · '+h('date')};
+            row.append(label,btn);$('results').append(row);loaded++;
             if(loaded%20===0)status(loaded+' berichten geladen...');
           }
           status(loaded+' Cardmarket-berichten geladen.');
@@ -156,14 +162,21 @@
         try{await navigator.clipboard.writeText(currentText);status('Tekst gekopieerd.')}
         catch(e){status('Kopiëren mislukt: '+e.message)}
       };
-      function handoff(text,autoAnalyze){
-        if(!text.trim()){status('Selecteer eerst een bericht of plak de e-mailtekst.');return}
-        sessionStorage.setItem('zwemer-pending-shipment-email',text);
+      function handoff(texts,autoAnalyze){
+        const messages=texts.filter(text=>typeof text==='string'&&text.trim());
+        if(!messages.length){status('Selecteer eerst een bericht of plak de e-mailtekst.');return}
+        sessionStorage.setItem('zwemer-pending-shipment-emails',JSON.stringify(messages));
         sessionStorage.setItem('zwemer-pending-shipment-auto',autoAnalyze?'true':'false');
         location.href='shipment-import.html';
       }
-      $('handoff').onclick=()=>handoff(currentText,true);
-      $('manualHandoff').onclick=()=>handoff($('manualEmail').value,false);
+      function updateSelectionCount(){
+        const count=selectedEmails.size;
+        $('selectionCount').textContent=count+' bericht'+(count===1?'':'en')+' geselecteerd';
+        $('batchHandoff').disabled=count===0;
+      }
+      $('handoff').onclick=()=>handoff([currentText],true);
+      $('batchHandoff').onclick=()=>handoff([...selectedEmails.values()].map(item=>item.text),true);
+      $('manualHandoff').onclick=()=>handoff([$('manualEmail').value],false);
     })();
   </script>
 </body>
