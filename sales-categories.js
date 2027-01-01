@@ -23,12 +23,25 @@
       return originalSave(data);
     };
 
-    function updateRow(row, sales) {
+    function updateRow(row, sales, shipments) {
       const shipment = shipmentFrom(row);
       if (!shipment) return;
 
       const orderSales = sales.filter(sale => String(sale.shipment || sale.shipmentId || sale.orderId || '') === shipment);
       const cardSales = orderSales.filter(sale => !sale.shippingLine);
+      const order = shipments.find(item => String(item.shipment) === shipment);
+      const details = row.querySelector('details');
+      let customer = details?.querySelector('[data-shipment-customer]');
+      if (details && order && (order.buyer || order.country)) {
+        if (!customer) {
+          customer = document.createElement('p');
+          customer.dataset.shipmentCustomer = '';
+          details.append(customer);
+        }
+        customer.textContent = [order.buyer && `Koper: ${order.buyer}`, order.country && `Land: ${order.country}`]
+          .filter(Boolean).join(' · ');
+      } else customer?.remove();
+
       let categoryCell = row.querySelector('[data-game-category-summary]');
       if (!categoryCell) {
         categoryCell = document.createElement('td');
@@ -36,37 +49,27 @@
         row.insertBefore(categoryCell, row.lastElementChild);
       }
       const categories = [...new Set(cardSales.map(sale => sale.gameCategory).filter(Boolean))];
-      categoryCell.textContent = categories.length > 1
-        ? 'Meerdere categorieën'
-        : categoryNames[categories[0]] || 'Niet ingedeeld';
-
-      let editor = row.querySelector('[data-game-category-editor]');
+      let select = categoryCell.querySelector('[data-game-category-order]');
       if (!toggle.checked) {
-        editor?.remove();
+        categoryCell.textContent = categories.length > 1
+          ? 'Meerdere categorieën'
+          : categoryNames[categories[0]] || 'Niet ingedeeld';
         return;
       }
-      if (!editor) {
-        editor = document.createElement('div');
-        editor.dataset.gameCategoryEditor = '';
-        const heading = document.createElement('p');
-        heading.textContent = 'Spelcategorie voor deze bestelling:';
-        editor.append(heading);
-        row.querySelector('details')?.append(editor);
+      if (!select) {
+        select = document.createElement('select');
+        select.dataset.gameCategoryOrder = shipment;
+        select.setAttribute('aria-label', `Spelcategorie voor bestelling ${shipment}`);
+        select.innerHTML = '<option value="">Kies een categorie</option><option value="pokemon">Pokémon</option><option value="magic">Magic: The Gathering</option>';
       }
-      editor.replaceChildren(editor.firstElementChild);
-      const label = document.createElement('label');
-      label.textContent = 'Spelcategorie';
-      const select = document.createElement('select');
-      select.dataset.gameCategoryOrder = shipment;
-      select.setAttribute('aria-label', `Spelcategorie voor bestelling ${shipment}`);
-      select.innerHTML = '<option value="">Kies een categorie</option><option value="pokemon">Pokémon</option><option value="magic">Magic</option>';
+      categoryCell.replaceChildren(select);
       select.value = categories.length === 1 ? categories[0] : '';
-      label.append(select);
-      editor.append(label);
     }
 
     function refresh() {
-      const sales = TCG.load().sales || [];
+      const data = TCG.load();
+      const sales = data.sales || [];
+      const shipments = data.shipments || [];
       const orderCategories = new Map();
       for (const sale of sales) {
         const key = String(sale.shipment || sale.shipmentId || sale.orderId || '');
@@ -77,7 +80,7 @@
       for (const [key, categories] of orderCategories) {
         if (!gameCategories.has(key)) gameCategories.set(key, categories.size === 1 ? [...categories][0] : null);
       }
-      tbody.querySelectorAll('tr').forEach(row => updateRow(row, sales));
+      tbody.querySelectorAll('tr').forEach(row => updateRow(row, sales, shipments));
     }
 
     toggle.addEventListener('change', refresh);
