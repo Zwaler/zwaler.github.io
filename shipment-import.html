@@ -43,6 +43,8 @@
 
       function amount(value){return Number(String(value).replace(',','.'))}
       function validDate(value){const date=new Date(`${value}T00:00:00Z`);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
+      function countryFrom(text){return text.split(/Contents:/i)[0].split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)||''}
+      function isDomestic(country){return ['netherlands','nederland'].includes(String(country||'').trim().toLowerCase())}
       function parse(text,emailDate=''){
         const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
         const buyer=text.match(/^Buyer:\s*(.+)$/im)?.[1]?.trim();
@@ -57,8 +59,7 @@
           const match=line.match(/^(\d+)x\s+(.+?)\s+\(([^()]*)\)(?:\s+-\s+.*?)?\s+([\d,.]+)\s+EUR$/i);
           if(match)cards.push({qty:Number(match[1]),name:match[2],set:match[3],price:amount(match[4]),historical:false});
         }
-        const before=text.split(/Contents:/i)[0];
-        const country=before.match(/\n(Spain|Netherlands|Nederland|Germany|France|Belgium|Italy|United Kingdom)\s*$/im)?.[1]||'';
+        const country=countryFrom(text);
         return {shipment,buyer,status:orderStatus,total,commission,shipping,cards,country,emailDate:validDate(emailDate)?emailDate:''};
       }
 
@@ -80,12 +81,12 @@
           if(remaining&&!card.historical)missingCards.push(`${card.name}: ${remaining} ontbreekt`);
           allocations.push({card,parts,locations:[...new Set(eligible.map(item=>item.location))]});
         }
-        const cents=n=>Math.round(Number(n||0)*100),isDomestic=['netherlands','nederland'].includes(value.country.toLowerCase());
+        const cents=n=>Math.round(Number(n||0)*100),domestic=isDomestic(value.country);
         const rule=db.packagingRules
           .filter(item=>cents(item.shipping)===cents(value.shipping)
             &&value.cards.reduce((count,card)=>count+card.qty,0)>=Number(item.qtyMin||1)
             &&value.cards.reduce((count,card)=>count+card.qty,0)<=Number(item.qtyMax||999999)
-            &&(item.destination==='all'||(item.destination==='domestic'?isDomestic:item.destination==='international'?!isDomestic:true)))[0];
+            &&(item.destination==='all'||(item.destination==='domestic'?domestic:item.destination==='international'?!domestic:true)))[0];
         let packaging=null;
         if(rule){
           const label=db.shippingLabels.find(item=>item.id===rule.labelId);
@@ -246,7 +247,7 @@
           if(!allHistorical)for(const row of currentPlan.packaging.rows)row.material.qty-=row.qty;
           db.orderExpenses.push({id:crypto.randomUUID(),date,shipment:order.shipment,postage:Number(currentPlan.packaging.label?.price||0),materialCost:currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0),materials:currentPlan.packaging.rows.map(row=>({id:row.material?.id||row.id,qty:row.qty,cost:row.cost}))});
         }
-        db.shipments.push({shipment:order.shipment,buyer:order.buyer,country:order.country,date,total:order.total,historical:allHistorical});
+        db.shipments.push({shipment:order.shipment,buyer:order.buyer||'',country:order.country||'',date,total:order.total,historical:allHistorical});
         try{
           await TCG.save(db);
           savedCount++;

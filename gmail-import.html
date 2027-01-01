@@ -123,6 +123,8 @@
         const date=new Date(Number(internalDate));
         return Number.isFinite(date.getTime())?date.toISOString().slice(0,10):'';
       }
+      function countryFrom(text){return text.split(/Contents:/i)[0].split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)||''}
+      function isDomestic(country){return ['netherlands','nederland'].includes(String(country||'').trim().toLowerCase())}
       function inspectOrder(text){
         const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
         const orderStatus=text.match(/^Status:\s*(.+)$/im)?.[1]?.trim();
@@ -133,8 +135,7 @@
           const match=line.match(/^(\d+)x\s+(.+?)\s+\(([^()]*)\)(?:\s+-\s+.*?)?\s+([\d,.]+)\s+EUR$/i);
           return match?{qty:Number(match[1]),name:match[2],set:match[3]}:null;
         }).filter(Boolean);
-        const before=text.split(/Contents:/i)[0];
-        const country=before.match(/\n(Spain|Netherlands|Nederland|Germany|France|Belgium|Italy|United Kingdom)\s*$/im)?.[1]||'';
+        const country=countryFrom(text);
         const reasons=[];
         if(!shipment)reasons.push('Shipmentnummer ontbreekt');
         if(orderStatus?.toLowerCase()!=='paid')reasons.push('Bestelling niet als betaald herkend');
@@ -145,7 +146,7 @@
           const available=db.items.filter(item=>normalize(item.name)===normalize(card.name)&&normalize(item.set)===normalize(card.set)).reduce((sum,item)=>sum+Math.max(0,Number(item.qty)||0),0);
           if(available<card.qty)reasons.push('Kaartvoorraad onvoldoende');
         }
-        const totalQty=cards.reduce((sum,card)=>sum+card.qty,0),cents=value=>Math.round(Number(value||0)*100),domestic=['netherlands','nederland'].includes(country.toLowerCase());
+        const totalQty=cards.reduce((sum,card)=>sum+card.qty,0),cents=value=>Math.round(Number(value||0)*100),domestic=isDomestic(country);
         const rule=db.packagingRules.find(item=>cents(item.shipping)===cents(shipping)&&totalQty>=Number(item.qtyMin||1)&&totalQty<=Number(item.qtyMax||999999)&&(item.destination==='all'||(item.destination==='domestic'?domestic:item.destination==='international'?!domestic:true)));
         if(rule){
           for(const row of rule.materials||[]){
