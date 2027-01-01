@@ -32,7 +32,7 @@
     <div class="panel">
       <h2>Voorraad en waarde</h2>
       <table>
-        <thead><tr><th>Materiaal</th><th>Voorraad</th><th>Prijs/stuk</th><th>Voorraadwaarde</th></tr></thead>
+        <thead><tr><th>Materiaal</th><th>Voorraad</th><th>Prijs/stuk</th><th>Voorraadwaarde</th><th>Actie</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       <p id="total"></p>
@@ -63,7 +63,7 @@
 
       function render() {
         const materials = db.materials.filter(m => m.type === type && !m.isShippingLabel);
-        $('rows').innerHTML = materials.map(m => `<tr><td>${esc(m.name)}</td><td>${Number(m.qty)}</td><td>${money(Number(m.unitCost) || 0)}</td><td>${money(Number(m.qty || 0) * Number(m.unitCost || 0))}</td></tr>`).join('');
+        $('rows').innerHTML = materials.map(m => `<tr><td>${esc(m.name)}</td><td>${Number(m.qty)}</td><td>${money(Number(m.unitCost) || 0)}</td><td>${money(Number(m.qty || 0) * Number(m.unitCost || 0))}</td><td><button type="button" data-reset-material="${esc(m.id)}">Voorraad en waarde resetten</button></td></tr>`).join('');
         $('total').textContent = 'Totale voorraadwaarde: ' + money(materials.reduce((n, m) => n + Number(m.qty || 0) * Number(m.unitCost || 0), 0));
         $('purchaseRows').innerHTML = db.materialPurchases
           .filter(p => db.materials.some(m => String(m.id) === String(p.materialId) && m.type === type && !m.isShippingLabel))
@@ -98,6 +98,29 @@
           $('status').textContent = 'Inkoop opgeslagen.';
         } catch (err) {
           $('status').textContent = err.message;
+        }
+      };
+
+      $('rows').onclick = async e => {
+        const button = e.target.closest('[data-reset-material]');
+        if (!button) return;
+        const material = db.materials.find(m => String(m.id) === button.dataset.resetMaterial && m.type === type && !m.isShippingLabel);
+        if (!material) return;
+
+        const qty = Number(material.qty) || 0;
+        const value = qty * (Number(material.unitCost) || 0);
+        if (!confirm(`Weet je zeker dat je de voorraad van "${material.name}" reset?\n\n${qty} stuks (${money(value)}) worden op 0 gezet. De inkoopgeschiedenis blijft behouden. Deze actie kan niet ongedaan worden gemaakt.`)) return;
+
+        const previousStock = { qty: material.qty, unitCost: material.unitCost };
+        material.qty = 0;
+        material.unitCost = 0;
+        try {
+          await TCG.save(db);
+          render();
+          $('status').textContent = `Voorraad en waarde van "${material.name}" zijn gereset.`;
+        } catch (err) {
+          Object.assign(material, previousStock);
+          $('status').textContent = 'Resetten mislukt: ' + err.message;
         }
       };
 
