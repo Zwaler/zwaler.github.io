@@ -16,7 +16,7 @@
       <h2>E-mail analyseren</h2>
       <p id="batchStatus" role="status"></p>
       <label><input type="checkbox" id="issuesOnly"> Alleen bestellingen met fouten en/of zonder passende verpakkingsstandaard handmatig controleren</label>
-      <p class="muted">Als je dit aanvinkt, worden probleemloze bestellingen automatisch als historisch geboekt; bestellingen met problemen blijven klaarstaan voor controle.</p>
+      <p class="muted">Probleemloze bestellingen worden klaargezet voor automatisch boeken. Je bevestigt eerst of ze historisch zijn; anders worden ze als gewone bestelling geboekt. Bestellingen met problemen blijven klaarstaan voor controle.</p>
       <textarea id="raw" rows="15" placeholder="Plak hier de volledige shipmentmail"></textarea>
       <label><input type="checkbox" id="smart" checked> Smart Location: alfabetische locaties, FIFO per collectie</label>
       <button id="analyze">E-mail analyseren</button>
@@ -43,7 +43,8 @@
 
       function amount(value){return Number(String(value).replace(',','.'))}
       function validDate(value){const date=new Date(`${value}T00:00:00Z`);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
-      function countryFrom(text){return text.split(/Contents:/i)[0].split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)||''}
+      function displayDate(value){const match=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return match?`${match[3]}-${match[2]}-${match[1].slice(-2)}`:value}
+      function countryFrom(text){return text.match(/^(?:Country|Land(?: van bestelling)?):\s*(.+)$/im)?.[1]?.trim()||text.split(/Contents:/i)[0].split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)||''}
       function isDomestic(country){return ['netherlands','nederland'].includes(String(country||'').trim().toLowerCase())}
       function parse(text,emailDate=''){
         const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
@@ -110,9 +111,10 @@
         if(allHistorical||!currentPlan.missingCards.length)$('overwrite').checked=false;
         $('historyDateOption').hidden=!historical;
         $('overwriteOption').hidden=allHistorical||currentPlan.missingCards.length===0;
-        $('preview').innerHTML=`<p><strong>Shipment ${esc(order.shipment)}</strong> · ${esc(order.buyer)} · ${esc(order.country)} · ${esc(order.status)}</p>
+        $('preview').innerHTML=`<p><strong>Shipment ${esc(order.shipment)}</strong> · ${esc(order.buyer)} · ${esc(order.status)}</p>
+          <p>Land van bestelling: ${esc(order.country||'niet herkend')}</p>
           <p>Omzet ${money(order.total)} · Commissie ${money(order.commission)} · Verzendvergoeding ${money(order.shipping)}</p>
-          ${historical?`<p>Historische verkoop op ${esc($('historyDate').value)}. Aangevinkte kaarten worden niet van de huidige voorraad afgeboekt${allHistorical?' en verpakkingsmateriaal wordt niet aangepast':''}.</p>`:''}
+          ${historical?`<p>Historische verkoop op ${esc(displayDate($('historyDate').value))}. Aangevinkte kaarten worden niet van de huidige voorraad afgeboekt${allHistorical?' en verpakkingsmateriaal wordt niet aangepast':''}.</p>`:''}
           ${currentPlan.allocations.map((item,index)=>`<p style="${item.parts.reduce((sum,part)=>sum+part.qty,0)<item.card.qty&&!item.card.historical?'color:#ff6868':''}"><label><input type="checkbox" data-historical-card="${index}" ${item.card.historical?'checked':''}> Historische verkoop</label><br>${item.card.qty}× ${esc(item.card.name)} (${esc(item.card.set)}) · ${money(item.card.price)} per stuk${item.locations.length>1?`<br><small>↳ Kaart ligt op meerdere locaties: ${item.locations.map(esc).join(', ')}</small>`:''}<br><small>${item.card.historical?'Koppeling (geen afboeking)':'Afboeken'}: ${item.parts.map(part=>`${part.qty}× ${esc(part.item.location)} / ${esc(db.collections.find(collection=>collection.id===part.item.collection)?.name||'Onbekend')}`).join(', ')}</small></p>`).join('')}
           <hr>
           ${currentPlan.packaging?`<p>Standaard: ${esc(currentPlan.packaging.rule.name)} · Verzendkosten ${money(currentPlan.packaging.label?.price||0)} · materialen ${money(currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0))} · restant vergoeding ${money(order.shipping-currentPlan.packaging.total)}</p>`:'<p>Geen passende verpakkingsstandaard gevonden. Er worden geen materialen afgeboekt.</p>'}
@@ -154,9 +156,10 @@
           return;
         }
         autoBooking=true;
-        order.cards.forEach(card=>card.historical=true);
+        const isHistorical=confirm(`Is shipment ${order.shipment} echt een historische bestelling?\n\nKies OK voor historisch boeken zonder voorraad aan te passen. Kies Annuleren om het als gewone bestelling te boeken en de voorraad bij te werken.`);
+        order.cards.forEach(card=>card.historical=isHistorical);
         preview();
-        $('batchStatus').textContent=`Bericht ${pendingIndex+1} van ${pendingEmails.length} wordt automatisch historisch geboekt.`;
+        $('batchStatus').textContent=`Bericht ${pendingIndex+1} van ${pendingEmails.length} wordt als ${isHistorical?'historische':'gewone'} bestelling geboekt.`;
         try{
           await bookOrder(true);
         }finally{
@@ -227,7 +230,11 @@
         const originalDb=db;
         db=structuredClone(db);
         const currentPlan=planOrder(order);
-        if(!allHistorical&&(currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked))){db=originalDb;return alert(currentPlan.missing.join('\n'))}
+        if(!allHistorical&&(currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked))){
+          db=originalDb;
+          if(automatic)$('batchStatus').textContent=`Bericht ${pendingIndex+1} vraagt om handmatige controle: ${currentPlan.missing.join('; ')}`;
+          return alert(currentPlan.missing.join('\n'));
+        }
         for(const allocation of currentPlan.allocations){
           const parts=[...allocation.parts];
           const missing=allocation.card.qty-parts.reduce((sum,part)=>sum+part.qty,0);

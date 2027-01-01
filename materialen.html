@@ -57,6 +57,10 @@
       const money = n => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(n);
       const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const parseMoney = value => Number(String(value).trim().replace(',', '.'));
+      const displayDate = value => {
+        const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return match ? `${match[3]}-${match[2]}-${match[1].slice(-2)}` : value;
+      };
       $('title').textContent = type === 'sales' ? 'Verkoopmaterialen' : 'Voorraadmaterialen';
       const db = TCG.load();
       db.materials ??= [];
@@ -75,7 +79,7 @@
           .sort((a, b) => String(b.date).localeCompare(String(a.date)))
           .map(p => {
             const material = db.materials.find(m => String(m.id) === String(p.materialId));
-            return `<tr><td>${esc(p.date)}</td><td>${esc(material?.name)}</td><td>${Number(p.qty)}</td><td>${money(Number(p.cost) || 0)}</td><td><button type="button" data-purchase="${esc(p.id)}">Bewerken</button> <button type="button" data-delete-purchase="${esc(p.id)}">Verwijderen</button></td></tr>`;
+            return `<tr><td>${esc(displayDate(p.date))}</td><td>${esc(material?.name)}</td><td>${Number(p.qty)}</td><td>${money(Number(p.cost) || 0)}</td><td><button type="button" data-purchase="${esc(p.id)}">Bewerken</button> <button type="button" data-delete-purchase="${esc(p.id)}">Verwijderen</button></td></tr>`;
           }).join('');
       }
 
