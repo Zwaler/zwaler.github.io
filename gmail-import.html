@@ -1,19 +1,170 @@
-<!doctype html><html lang="nl"><head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gmail | Zwemer TCG</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script><script src="https://accounts.google.com/gsi/client" async defer></script><style>body{font-family:system-ui,sans-serif;max-width:1050px;margin:auto;padding:20px}main{display:grid;gap:16px}.panel{border:1px solid #aaa5;border-radius:12px;padding:18px}input,select,button,textarea{font:inherit;padding:8px;margin:5px}input[type=text]{min-width:300px;max-width:90%}button{cursor:pointer}#results button{display:block;width:100%;text-align:left;margin:6px 0}textarea{width:95%;min-height:220px}#status{white-space:pre-wrap}label{display:inline-block;margin-right:12px}.muted{opacity:.75}</style></head><body><header><h1>📧 Gmail · Cardmarket</h1><a href="index.html">← Dashboard</a></header><main><section class="panel"><h2>Google-verbinding</h2><label>OAuth Client ID <input type="text" id="clientId" placeholder="...apps.googleusercontent.com"></label><button id="saveClient">Client ID bewaren</button><button id="connect">Verbinden / verbinding vernieuwen</button><button id="disconnect">Verbinding verbreken</button><p id="connection">Niet verbonden</p><small class="muted">De Client ID wordt lokaal bewaard. Google-toegangstokens niet. Bij een volgend bezoek kan Google opnieuw om aanmelding vragen.</small></section><section class="panel"><h2>Cardmarket-berichten zoeken</h2><p>Afzender: <strong>noreply@cardmarket.com</strong> (alle onderwerpen)</p><label>Periode <select id="window"><option value="7">Afgelopen 7 dagen</option><option value="30" selected>Afgelopen 30 dagen</option><option value="90">Afgelopen 90 dagen</option><option value="365">Afgelopen jaar</option><option value="custom">Eigen datumbereik</option></select></label><span id="custom" hidden><label>Van <input id="from" type="date"></label><label>Tot en met <input id="to" type="date"></label></span><button id="search">Berichten zoeken</button><p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p><p id="status" role="status"></p><div id="results"></div></section><section class="panel"><h2>Geselecteerd bericht</h2><p id="selected">Selecteer een bericht.</p><textarea id="preview" readonly></textarea><p><button id="copy">Tekst kopiëren</button><button id="handoff">Controleren in Cardmarket Import</button></p></section></main><script>
-(async()=>{'use strict';await window.mtgReady;if(!window.TCG?.client){document.getElementById('status').textContent='Supabase-configuratie ontbreekt.';return;}const session=await window.TCG.client.auth.getSession();if(!session.data.session){location.replace('login.html');return;}
-const $=id=>document.getElementById(id),scope='https://www.googleapis.com/auth/gmail.readonly';let token='',expires=0,tokenClient=null,currentText='';$('clientId').value=localStorage.getItem('zwemer-gmail-client-id')||'';
-const status=t=>$('status').textContent=t;function connection(t){$('connection').textContent=t}function waitGIS(){return new Promise((resolve,reject)=>{let i=0;const t=setInterval(()=>{if(window.google?.accounts?.oauth2){clearInterval(t);resolve()}else if(++i>100){clearInterval(t);reject(Error('Google Identity Services kon niet laden'))}},100)})}
-$('saveClient').onclick=()=>{localStorage.setItem('zwemer-gmail-client-id',$('clientId').value.trim());connection('Client ID bewaard. Klik op Verbinden.')} ;
-async function authorize(){await waitGIS();const id=$('clientId').value.trim();if(!id)throw Error('Vul eerst je Google OAuth Client ID in.');localStorage.setItem('zwemer-gmail-client-id',id);return new Promise((resolve,reject)=>{tokenClient=google.accounts.oauth2.initTokenClient({client_id:id,scope,callback:r=>{if(r.error){reject(Error(r.error));return;}token=r.access_token;expires=Date.now()+(Number(r.expires_in)||3600)*1000;connection('Verbonden met Gmail (tijdelijke Google-sessie)');resolve()}});tokenClient.requestAccessToken({prompt:''})})}
-$('connect').onclick=async()=>{try{await authorize();status('Gmail verbonden. Kies een periode en zoek berichten.')}catch(e){status('Verbinden mislukt: '+e.message)}};
-$('disconnect').onclick=()=>{if(token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});token='';expires=0;connection('Niet verbonden');status('Gmail-toegang voor deze sessie verbroken.')};
-$('window').onchange=()=>{$('custom').hidden=$('window').value!=='custom'};
-function query(){const mode=$('window').value;let start,end=new Date();if(mode==='custom'){if(!$('from').value||!$('to').value)throw Error('Vul beide datums in.');start=new Date($('from').value+'T00:00:00');end=new Date($('to').value+'T00:00:00');end.setDate(end.getDate()+1);if(start>=end)throw Error('Ongeldig datumbereik.')}else{start=new Date();start.setDate(start.getDate()-Number(mode))}const stamp=d=>Math.floor(d.getTime()/1000);return `from:noreply@cardmarket.com after:${stamp(start)} before:${stamp(end)}`}
-async function api(path){if(!token||Date.now()>expires-30000)throw Error('Gmail-sessie verlopen. Klik op Verbinden om opnieuw toegang te krijgen.');const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('Gmail API '+r.status+': '+(await r.text()).slice(0,200));return r.json()}
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function decode(s){if(!s)return '';try{const bin=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))}catch{return ''}}
-function extract(part){let plain=[],html=[];function walk(p){if(p.mimeType==='text/plain'&&p.body?.data)plain.push(decode(p.body.data));if(p.mimeType==='text/html'&&p.body?.data)html.push(decode(p.body.data));(p.parts||[]).forEach(walk)}walk(part);if(plain.length)return plain.join('\n');if(html.length){const doc=new DOMParser().parseFromString(html.join('\n'),'text/html');doc.querySelectorAll('script,style').forEach(e=>e.remove());return doc.body.innerText||doc.body.textContent||''}return decode(part.body?.data)}
-$('search').onclick=async()=>{try{if(!token||Date.now()>expires-30000){status('Klik eerst op Verbinden.');return}const q=query();$('results').replaceChildren();status('Berichten ophalen...');let page='',ids=[],pages=0;do{const params=new URLSearchParams({q,maxResults:'500'});if(page)params.set('pageToken',page);const data=await api('messages?'+params);ids.push(...(data.messages||[]));page=data.nextPageToken||'';status(ids.length+' berichten gevonden...');pages++;if(pages>=100){status('Zoekresultaten zijn zeer groot. Verklein het tijdvenster.');break}}while(page);if(!ids.length){status('Geen berichten in deze periode.');return}let loaded=0;for(const item of ids){const data=await api('messages/'+encodeURIComponent(item.id)+'?format=full');const headers=data.payload?.headers||[];const h=n=>headers.find(x=>x.name.toLowerCase()===n)?.value||'';if(!/(^|[<\s])noreply@cardmarket\.com([>\s]|$)/i.test(h('from')))continue;const text=extract(data.payload||{}),btn=document.createElement('button');btn.type='button';btn.innerHTML='<strong>'+esc(h('subject')||'(zonder onderwerp)')+'</strong><br><small>'+esc(h('date'))+' · '+esc(h('from'))+'</small>';btn.onclick=()=>{currentText=text;$('preview').value=text;$('selected').textContent=h('subject')+' · '+h('date')};$('results').append(btn);loaded++;if(loaded%20===0)status(loaded+' berichten geladen...')}status(loaded+' Cardmarket-berichten geladen.');}catch(e){status('Zoeken mislukt: '+e.message)}};
-$('copy').onclick=async()=>{if(!currentText)return;try{await navigator.clipboard.writeText(currentText);status('Tekst gekopieerd.')}catch(e){status('Kopiëren mislukt: '+e.message)}};
-$('handoff').onclick=()=>{if(!currentText){status('Selecteer eerst een bericht.');return}sessionStorage.setItem('zwemer-pending-shipment-email',currentText);location.href='shipment-import.html'};
-})();
-</script></body></html>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gmail | Zwemer TCG</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    body{font-family:system-ui,sans-serif;max-width:1050px;margin:auto;padding:20px}
+    main{display:grid;gap:16px}
+    .panel{border:1px solid #aaa5;border-radius:12px;padding:18px}
+    input,select,button,textarea{font:inherit;padding:8px;margin:5px}
+    input[type=text]{min-width:300px;max-width:90%}
+    button{cursor:pointer}
+    #results button{display:block;width:100%;text-align:left;margin:6px 0}
+    textarea{width:95%;min-height:220px}
+    #status{white-space:pre-wrap}
+    label{display:inline-block;margin-right:12px}
+    .muted{opacity:.75}
+  </style>
+</head>
+<body>
+  <header><h1>📧 Gmail · Cardmarket</h1><a href="index.html">← Dashboard</a></header>
+  <main>
+    <section class="panel">
+      <h2>Google-verbinding</h2>
+      <label>OAuth Client ID <input type="text" id="clientId" placeholder="...apps.googleusercontent.com"></label>
+      <button id="saveClient">Client ID bewaren</button>
+      <button id="connect">Verbinden / verbinding vernieuwen</button>
+      <button id="disconnect">Verbinding verbreken</button>
+      <p id="connection">Niet verbonden</p>
+      <small class="muted">De Client ID wordt lokaal bewaard. Google-toegangstokens niet. Bij een volgend bezoek kan Google opnieuw om aanmelding vragen.</small>
+    </section>
+    <section class="panel">
+      <h2>Cardmarket-berichten zoeken</h2>
+      <p>Afzender: <strong>noreply@cardmarket.com</strong> (alle onderwerpen)</p>
+      <label>Periode <select id="window"><option value="7">Afgelopen 7 dagen</option><option value="30" selected>Afgelopen 30 dagen</option><option value="90">Afgelopen 90 dagen</option><option value="365">Afgelopen jaar</option><option value="custom">Eigen datumbereik</option></select></label>
+      <span id="custom" hidden><label>Van <input id="from" type="date"></label><label>Tot en met <input id="to" type="date"></label></span>
+      <button id="search">Berichten zoeken</button>
+      <p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p>
+      <p id="status" role="status"></p>
+      <div id="results"></div>
+    </section>
+    <section class="panel">
+      <h2>Geselecteerd bericht</h2>
+      <p id="selected">Selecteer een bericht.</p>
+      <textarea id="preview" readonly></textarea>
+      <p><button id="copy">Tekst kopiëren</button><button id="handoff">Automatisch analyseren in Cardmarket Import</button></p>
+      <p class="muted">Het bericht wordt automatisch geanalyseerd. Je controleert de bestelling en bevestigt het boeken nog in Cardmarket Import.</p>
+    </section>
+    <section class="panel">
+      <h2>Back-up: handmatig invoeren</h2>
+      <p class="muted">Lukt het automatisch ophalen of analyseren niet? Plak hier de volledige Cardmarket-e-mail om deze handmatig te controleren en in Cardmarket Import te verwerken.</p>
+      <textarea id="manualEmail" placeholder="Plak hier de volledige Cardmarket-e-mail"></textarea>
+      <button id="manualHandoff">Handmatig invoeren in Cardmarket Import</button>
+    </section>
+  </main>
+  <script>
+    (async()=>{
+      'use strict';
+      await window.mtgReady;
+      if(!window.TCG?.client){document.getElementById('status').textContent='Supabase-configuratie ontbreekt.';return}
+      const session=await window.TCG.client.auth.getSession();
+      if(!session.data.session){location.replace('login.html');return}
+      const $=id=>document.getElementById(id),scope='https://www.googleapis.com/auth/gmail.readonly';
+      let token='',expires=0,tokenClient=null,currentText='';
+      $('clientId').value=localStorage.getItem('zwemer-gmail-client-id')||'';
+      const status=t=>$('status').textContent=t;
+      function connection(t){$('connection').textContent=t}
+      function waitGIS(){return new Promise((resolve,reject)=>{let i=0;const t=setInterval(()=>{if(window.google?.accounts?.oauth2){clearInterval(t);resolve()}else if(++i>100){clearInterval(t);reject(Error('Google Identity Services kon niet laden'))}},100)})}
+      $('saveClient').onclick=()=>{localStorage.setItem('zwemer-gmail-client-id',$('clientId').value.trim());connection('Client ID bewaard. Klik op Verbinden.')};
+      async function authorize(){
+        await waitGIS();
+        const id=$('clientId').value.trim();
+        if(!id)throw Error('Vul eerst je Google OAuth Client ID in.');
+        localStorage.setItem('zwemer-gmail-client-id',id);
+        return new Promise((resolve,reject)=>{
+          tokenClient=google.accounts.oauth2.initTokenClient({client_id:id,scope,callback:r=>{
+            if(r.error){reject(Error(r.error));return}
+            token=r.access_token;
+            expires=Date.now()+(Number(r.expires_in)||3600)*1000;
+            connection('Verbonden met Gmail (tijdelijke Google-sessie)');
+            resolve();
+          }});
+          tokenClient.requestAccessToken({prompt:''});
+        });
+      }
+      $('connect').onclick=async()=>{try{await authorize();status('Gmail verbonden. Kies een periode en zoek berichten.')}catch(e){status('Verbinden mislukt: '+e.message)}};
+      $('disconnect').onclick=()=>{
+        if(token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});
+        token='';expires=0;connection('Niet verbonden');status('Gmail-toegang voor deze sessie verbroken.');
+      };
+      $('window').onchange=()=>$('custom').hidden=$('window').value!=='custom';
+      function query(){
+        const mode=$('window').value;let start,end=new Date();
+        if(mode==='custom'){
+          if(!$('from').value||!$('to').value)throw Error('Vul beide datums in.');
+          start=new Date($('from').value+'T00:00:00');end=new Date($('to').value+'T00:00:00');end.setDate(end.getDate()+1);
+          if(start>=end)throw Error('Ongeldig datumbereik.');
+        }else{start=new Date();start.setDate(start.getDate()-Number(mode))}
+        const stamp=d=>Math.floor(d.getTime()/1000);
+        return `from:noreply@cardmarket.com after:${stamp(start)} before:${stamp(end)}`;
+      }
+      async function api(path){
+        if(!token||Date.now()>expires-30000)throw Error('Gmail-sessie verlopen. Klik op Verbinden om opnieuw toegang te krijgen.');
+        const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{headers:{Authorization:'Bearer '+token}});
+        if(!r.ok)throw Error('Gmail API '+r.status+': '+(await r.text()).slice(0,200));
+        return r.json();
+      }
+      const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      function decode(s){
+        if(!s)return '';
+        try{const bin=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))}catch{return ''}
+      }
+      function extract(part){
+        let plain=[],html=[];
+        function walk(p){if(p.mimeType==='text/plain'&&p.body?.data)plain.push(decode(p.body.data));if(p.mimeType==='text/html'&&p.body?.data)html.push(decode(p.body.data));(p.parts||[]).forEach(walk)}
+        walk(part);
+        if(plain.length)return plain.join('\n');
+        if(html.length){const doc=new DOMParser().parseFromString(html.join('\n'),'text/html');doc.querySelectorAll('script,style').forEach(e=>e.remove());return doc.body.innerText||doc.body.textContent||''}
+        return decode(part.body?.data);
+      }
+      $('search').onclick=async()=>{
+        try{
+          if(!token||Date.now()>expires-30000){status('Klik eerst op Verbinden.');return}
+          const q=query();$('results').replaceChildren();status('Berichten ophalen...');
+          let page='',ids=[],pages=0;
+          do{
+            const params=new URLSearchParams({q,maxResults:'500'});if(page)params.set('pageToken',page);
+            const data=await api('messages?'+params);ids.push(...(data.messages||[]));page=data.nextPageToken||'';
+            status(ids.length+' berichten gevonden...');pages++;
+            if(pages>=100){status('Zoekresultaten zijn zeer groot. Verklein het tijdvenster.');break}
+          }while(page);
+          if(!ids.length){status('Geen berichten in deze periode.');return}
+          let loaded=0;
+          for(const item of ids){
+            const data=await api('messages/'+encodeURIComponent(item.id)+'?format=full');
+            const headers=data.payload?.headers||[],h=n=>headers.find(x=>x.name.toLowerCase()===n)?.value||'';
+            if(!/(^|[<\s])noreply@cardmarket\.com([>\s]|$)/i.test(h('from')))continue;
+            const text=extract(data.payload||{}),btn=document.createElement('button');
+            btn.type='button';
+            btn.innerHTML='<strong>'+esc(h('subject')||'(zonder onderwerp)')+'</strong><br><small>'+esc(h('date'))+' · '+esc(h('from'))+'</small>';
+            btn.onclick=()=>{currentText=text;$('preview').value=text;$('selected').textContent=h('subject')+' · '+h('date')};
+            $('results').append(btn);loaded++;
+            if(loaded%20===0)status(loaded+' berichten geladen...');
+          }
+          status(loaded+' Cardmarket-berichten geladen.');
+        }catch(e){status('Zoeken mislukt: '+e.message)}
+      };
+      $('copy').onclick=async()=>{
+        if(!currentText)return;
+        try{await navigator.clipboard.writeText(currentText);status('Tekst gekopieerd.')}
+        catch(e){status('Kopiëren mislukt: '+e.message)}
+      };
+      function handoff(text,autoAnalyze){
+        if(!text.trim()){status('Selecteer eerst een bericht of plak de e-mailtekst.');return}
+        sessionStorage.setItem('zwemer-pending-shipment-email',text);
+        sessionStorage.setItem('zwemer-pending-shipment-auto',autoAnalyze?'true':'false');
+        location.href='shipment-import.html';
+      }
+      $('handoff').onclick=()=>handoff(currentText,true);
+      $('manualHandoff').onclick=()=>handoff($('manualEmail').value,false);
+    })();
+  </script>
+</body>
+</html>
