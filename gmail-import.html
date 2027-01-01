@@ -68,7 +68,7 @@
       const session=await window.TCG.client.auth.getSession();
       if(!session.data.session){location.replace('login.html');return}
       const $=id=>document.getElementById(id),scope='https://www.googleapis.com/auth/gmail.readonly';
-      let token='',expires=0,tokenClient=null,currentText='';
+      let token='',expires=0,tokenClient=null,currentText='',currentEmailDate='';
       const selectedEmails=new Map();
       $('clientId').value=localStorage.getItem('zwemer-gmail-client-id')||'';
       const status=t=>$('status').textContent=t;
@@ -118,6 +118,10 @@
         if(!s)return '';
         try{const bin=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))}catch{return ''}
       }
+      function emailDate(internalDate){
+        const date=new Date(Number(internalDate));
+        return Number.isFinite(date.getTime())?date.toISOString().slice(0,10):'';
+      }
       function extract(part){
         let plain=[],html=[];
         function walk(p){if(p.mimeType==='text/plain'&&p.body?.data)plain.push(decode(p.body.data));if(p.mimeType==='text/html'&&p.body?.data)html.push(decode(p.body.data));(p.parts||[]).forEach(walk)}
@@ -146,11 +150,12 @@
             const text=extract(data.payload||{}),subject=h('subject')||'(zonder onderwerp)',row=document.createElement('div'),label=document.createElement('label'),check=document.createElement('input'),btn=document.createElement('button');
             check.type='checkbox';
             check.setAttribute('aria-label','Selecteer '+subject);
-            check.onchange=()=>{if(check.checked)selectedEmails.set(item.id,{text,subject});else selectedEmails.delete(item.id);updateSelectionCount()};
+            const receivedDate=emailDate(data.internalDate);
+            check.onchange=()=>{if(check.checked)selectedEmails.set(item.id,{text,emailDate:receivedDate});else selectedEmails.delete(item.id);updateSelectionCount()};
             label.append(check,document.createTextNode(' Selecteer'));
             btn.type='button';
             btn.innerHTML='<strong>'+esc(subject)+'</strong><br><small>'+esc(h('date'))+' · '+esc(h('from'))+'</small>';
-            btn.onclick=()=>{currentText=text;$('preview').value=text;$('selected').textContent=subject+' · '+h('date')};
+            btn.onclick=()=>{currentText=text;currentEmailDate=receivedDate;$('preview').value=text;$('selected').textContent=subject+' · '+h('date')};
             row.append(label,btn);$('results').append(row);loaded++;
             if(loaded%20===0)status(loaded+' berichten geladen...');
           }
@@ -163,7 +168,7 @@
         catch(e){status('Kopiëren mislukt: '+e.message)}
       };
       function handoff(texts,autoAnalyze){
-        const messages=texts.filter(text=>typeof text==='string'&&text.trim());
+        const messages=texts.filter(message=>typeof message==='string'?message.trim():typeof message?.text==='string'&&message.text.trim());
         if(!messages.length){status('Selecteer eerst een bericht of plak de e-mailtekst.');return}
         sessionStorage.setItem('zwemer-pending-shipment-emails',JSON.stringify(messages));
         sessionStorage.setItem('zwemer-pending-shipment-auto',autoAnalyze?'true':'false');
@@ -182,8 +187,8 @@
         const select=checkboxes.some(check=>!check.checked);
         checkboxes.forEach(check=>{check.checked=select;check.dispatchEvent(new Event('change'))});
       };
-      $('handoff').onclick=()=>handoff([currentText],true);
-      $('batchHandoff').onclick=()=>handoff([...selectedEmails.values()].map(item=>item.text),true);
+      $('handoff').onclick=()=>handoff([{text:currentText,emailDate:currentEmailDate}],true);
+      $('batchHandoff').onclick=()=>handoff([...selectedEmails.values()],true);
       $('manualHandoff').onclick=()=>handoff([$('manualEmail').value],false);
     })();
   </script>

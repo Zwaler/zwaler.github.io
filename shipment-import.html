@@ -41,7 +41,7 @@
 
       function amount(value){return Number(String(value).replace(',','.'))}
       function validDate(value){const date=new Date(`${value}T00:00:00Z`);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
-      function parse(text){
+      function parse(text,emailDate=''){
         const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
         const buyer=text.match(/^Buyer:\s*(.+)$/im)?.[1]?.trim();
         const orderStatus=text.match(/^Status:\s*(.+)$/im)?.[1]?.trim();
@@ -57,7 +57,7 @@
         }
         const before=text.split(/Contents:/i)[0];
         const country=before.match(/\n(Spain|Netherlands|Nederland|Germany|France|Belgium|Italy|United Kingdom)\s*$/im)?.[1]||'';
-        return {shipment,buyer,status:orderStatus,total,commission,shipping,cards,country};
+        return {shipment,buyer,status:orderStatus,total,commission,shipping,cards,country,emailDate:validDate(emailDate)?emailDate:''};
       }
 
       function planOrder(value){
@@ -125,7 +125,8 @@
 
       $('analyze').onclick=()=>{
         order=null;plan=null;$('overwrite').checked=false;$('overwriteOption').hidden=true;$('book').disabled=true;$('preview').replaceChildren();
-        order=parse($('raw').value);
+        order=parse($('raw').value,pendingEmails[pendingIndex]?.emailDate);
+        $('historyDate').value=order.emailDate||new Date().toISOString().slice(0,10);
         if(!order.shipment||!order.cards.length){
           $('status').textContent='Shipment of kaarten niet herkend. Controleer de e-mailtekst.';
           return;
@@ -143,7 +144,7 @@
         }
         pendingIndex++;
         order=null;plan=null;$('book').disabled=true;$('preview').replaceChildren();
-        $('raw').value=pendingEmails[pendingIndex];
+        $('raw').value=pendingEmails[pendingIndex].text;
         $('batchStatus').textContent=`Bericht ${pendingIndex+1} van ${pendingEmails.length}`;
         $('status').textContent=message+' Volgende e-mail wordt automatisch geanalyseerd...';
         setTimeout(()=>$('analyze').click(),0);
@@ -166,7 +167,7 @@
       $('book').onclick=async()=>{
         if(!order||!plan)return;
         const historical=$('historical').checked;
-        const date=historical?$('historyDate').value:new Date().toISOString().slice(0,10);
+        const date=historical?$('historyDate').value:order.emailDate||new Date().toISOString().slice(0,10);
         if(historical&&!validDate(date))return alert('Kies een geldige verkoopdatum.');
         const overwriteMissing=$('overwrite').checked&&plan.missingCards.length>0;
         const confirmation=historical
@@ -219,15 +220,19 @@
         if(list){
           try{
             const parsed=JSON.parse(list);
-            if(!Array.isArray(parsed)||parsed.some(email=>typeof email!=='string'||!email.trim()))throw Error();
-            pendingEmails=parsed;
+            if(!Array.isArray(parsed))throw Error();
+            pendingEmails=parsed.map(email=>{
+              if(typeof email==='string'&&email.trim())return {text:email,emailDate:''};
+              if(email&&typeof email.text==='string'&&email.text.trim())return {text:email.text,emailDate:validDate(email.emailDate)?email.emailDate:''};
+              throw Error();
+            });
           }catch{
             $('status').textContent='De e-mails uit Gmail konden niet worden geladen. Plak de tekst handmatig.';
             return;
           }
-        }else if(legacy)pendingEmails=[legacy];
+        }else if(legacy)pendingEmails=[{text:legacy,emailDate:''}];
         if(!pendingEmails.length)return;
-        $('raw').value=pendingEmails[0];
+        $('raw').value=pendingEmails[0].text;
         $('batchStatus').textContent=pendingEmails.length>1?`Bericht 1 van ${pendingEmails.length}`:'';
         $('skip').hidden=pendingEmails.length<2;
         if(autoAnalyze){
