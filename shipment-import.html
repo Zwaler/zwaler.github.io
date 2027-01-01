@@ -200,8 +200,9 @@
             const part=parts[index],last=index===parts.length-1;
             const cents=last?Math.round(allocation.card.qty*allocation.card.price*100)-allocated:Math.round(allocation.card.qty*allocation.card.price*100*part.qty/allocation.card.qty);
             allocated+=cents;
-            if(part.item&&!allocation.card.historical)part.item.qty-=part.qty;
-            db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0});
+            const isHistorical=allocation.card.historical===true;
+            if(part.item&&!isHistorical)part.item.qty-=part.qty;
+            db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0,historical:isHistorical});
           }
         }
         db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission});
@@ -209,7 +210,7 @@
           if(!allHistorical)for(const row of currentPlan.packaging.rows)row.material.qty-=row.qty;
           db.orderExpenses.push({id:crypto.randomUUID(),date,shipment:order.shipment,postage:Number(currentPlan.packaging.label?.price||0),materialCost:currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0),materials:currentPlan.packaging.rows.map(row=>({id:row.material?.id||row.id,qty:row.qty,cost:row.cost}))});
         }
-        db.shipments.push({shipment:order.shipment,buyer:order.buyer,country:order.country,date,total:order.total});
+        db.shipments.push({shipment:order.shipment,buyer:order.buyer,country:order.country,date,total:order.total,historical:allHistorical});
         try{
           await TCG.save(db);
           savedCount++;
