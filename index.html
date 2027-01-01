@@ -1,5 +1,151 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zwemer TCG Dashboard</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script><script src="app.js" defer></script>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Zwemer TCG Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+  <script src="app.js" defer></script>
   <script src="gmail-nav.js" defer></script>
-<script src="auth-guard.js" defer></script>
-<script src="account-cancel.js" defer></script>
-</head><body><header><h1>🃏 Zwemer TCG Dashboard</h1><p id="cloudStatus">Verbinden...</p></header><main><nav class="main-nav"><button data-tab="dashboard" class="active">Dashboard</button><div class="nav-dropdown"><button>Verkopen ▾</button><div class="nav-submenu"><button data-tab="verkopen">Handmatig verkopen</button><a href="shipment-import.html">Cardmarket Import</a><a href="bulk.html">Bulk verkopen</a></div></div><div class="nav-dropdown"><button>Inventaris ▾</button><div class="nav-submenu"><a href="import.html">CSV Import</a><button data-tab="voorraad">Voorraad</button><button data-tab="collecties">Collecties</button><a href="beheer.html">Voorraadbeheer</a><a href="locaties.html">Opslaglocaties</a></div></div><div class="nav-dropdown"><button>Materialen ▾</button><div class="nav-submenu"><a href="materialen.html?tab=sales">Verkoopmaterialen</a><a href="materialen.html?tab=storage">Voorraadmaterialen</a><a href="materiaal-standaarden.html">Verpakkingsstandaarden en labels</a></div></div><div class="nav-dropdown"><button>Overig ▾</button><div class="nav-submenu"><button data-tab="gegevens">Back-ups</button></div></div></nav><section data-page id="dashboard" class="active"><div id="stats" class="cards"></div><div class="grid"><div class="panel"><h2>📅 Taken</h2><form id="taskForm"><label>Taak<input id="taskTitle" required></label><label>Deadline<input id="taskDate" type="date" required></label><button>Toevoegen</button></form><div id="taskList"></div></div><div class="panel"><h2>📈 Omzet per maand</h2><div id="monthly"></div></div></div><div class="grid"><div class="panel"><h2>📦 Collectieresultaten</h2><div id="collectionSummary"></div></div><div class="panel"><h2>💳 Kostenoverzicht</h2><div id="costSummary"></div></div></div><p id="summary"></p></section><section data-page id="verkopen"><div class="grid"><div class="panel"><h2>Handmatige verkoop</h2><form id="saleForm"><label>Kaart<select name="item" id="saleItem" required></select></label><label>Aantal<input name="qty" type="number" min="1" required></label><label>Kaartopbrengst (€)<input name="revenue" type="number" min="0" step="0.01" required></label><label>Overige verkoopkosten (€)<input name="fees" type="number" min="0" step="0.01" value="0" required></label><label>Verzendvergoeding koper (€)<input id="shippingInput" type="number" min="0" step="0.01" value="0"></label><label>Bestemming<select id="destination"><option value="nederland">Nederland</option><option value="international">Buitenland</option></select></label><label>Verpakkingsstandaard<select id="ruleSelect"><option value="">Geen</option></select></label><p id="ruleInfo" class="note"></p><button>Verkoop boeken</button></form></div><div class="panel"><h2>Verkoopgeschiedenis per shipment</h2><div class="scroll"><table><thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet na refunds</th><th>Kosten</th><th>Actie</th></tr></thead><tbody id="salesTable"></tbody></table></div></div></div></section><section data-page id="voorraad"><div class="panel"><h2>Kaart toevoegen</h2><form id="itemForm"><label>Naam<input name="name" required></label><label>Set<input name="set" required></label><label>Collectie<select name="collection" id="itemCollection" required></select></label><label>Aantal<input name="qty" type="number" min="1" required></label><label>Verkoopprijs (€)<input name="price" type="number" min="0" step="0.01" required></label><label>Locatie<input name="location"></label><button>Toevoegen</button></form></div><div class="panel"><h2>Voorraad</h2><div class="scroll"><table><thead><tr><th>Kaart</th><th>Set</th><th>Collectie</th><th>Aantal</th><th>Prijs</th><th>Locatie</th></tr></thead><tbody id="itemsTable"></tbody></table></div></div></section><section data-page id="collecties"><div class="panel"><h2>Collecties</h2><p>Nieuwe collecties maak je aan tijdens CSV Import.</p><table><thead><tr><th>Collectie</th><th>Bulk</th><th>Inkoop</th><th>Actie</th></tr></thead><tbody id="collectionsTable"></tbody></table></div></section><section data-page id="gegevens"><div class="panel"><h2>Back-ups</h2><button id="backup">JSON-back-up downloaden</button><label>Back-up herstellen<input type="file" id="restore" accept=".json"></label></div></section><p id="status" role="status"></p></main></body></html>
+  <script src="auth-guard.js" defer></script>
+  <script src="account-cancel.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>🃏 Zwemer TCG Dashboard</h1>
+    <p id="cloudStatus">Verbinden...</p>
+  </header>
+  <main>
+    <nav class="main-nav">
+      <button data-tab="dashboard" class="active">Dashboard</button>
+      <div class="nav-dropdown">
+        <button>Verkopen ▾</button>
+        <div class="nav-submenu">
+          <button data-tab="verkopen">Handmatig verkopen</button>
+          <a href="shipment-import.html">Cardmarket Import</a>
+          <a href="bulk.html">Bulk verkopen</a>
+        </div>
+      </div>
+      <div class="nav-dropdown">
+        <button>Inventaris ▾</button>
+        <div class="nav-submenu">
+          <a href="import.html">CSV Import</a>
+          <button data-tab="voorraad">Voorraad</button>
+          <button data-tab="collecties">Collecties</button>
+          <a href="beheer.html">Voorraadbeheer</a>
+          <a href="locaties.html">Opslaglocaties</a>
+        </div>
+      </div>
+      <div class="nav-dropdown">
+        <button>Materialen ▾</button>
+        <div class="nav-submenu">
+          <a href="materialen.html?tab=sales">Verkoopmaterialen</a>
+          <a href="materialen.html?tab=storage">Voorraadmaterialen</a>
+          <a href="materiaal-standaarden.html">Verpakkingsstandaarden en labels</a>
+        </div>
+      </div>
+      <div class="nav-dropdown">
+        <button>Overig ▾</button>
+        <div class="nav-submenu"><button data-tab="gegevens">Back-ups</button></div>
+      </div>
+    </nav>
+
+    <section data-page id="dashboard" class="active">
+      <div id="stats" class="cards"></div>
+      <div class="grid">
+        <div class="panel">
+          <h2>📅 Taken</h2>
+          <form id="taskForm">
+            <label>Taak<input id="taskTitle" required></label>
+            <label>Deadline<input id="taskDate" type="date" required></label>
+            <button>Toevoegen</button>
+          </form>
+          <div id="taskList"></div>
+        </div>
+        <div class="panel"><h2>📈 Omzet per maand</h2><div id="monthly"></div></div>
+      </div>
+      <div class="grid">
+        <div class="panel"><h2>📦 Collectieresultaten</h2><div id="collectionSummary"></div></div>
+        <div class="panel"><h2>💳 Kostenoverzicht</h2><div id="costSummary"></div></div>
+      </div>
+      <p id="summary"></p>
+    </section>
+
+    <section data-page id="verkopen">
+      <div class="grid">
+        <div class="panel">
+          <h2>Handmatige verkoop</h2>
+          <form id="saleForm">
+            <label>Kaart<select name="item" id="saleItem" required></select></label>
+            <label>Aantal<input name="qty" type="number" min="1" required></label>
+            <label>Kaartopbrengst (€)<input name="revenue" type="number" min="0" step="0.01" required></label>
+            <label>Overige verkoopkosten (€)<input name="fees" type="number" min="0" step="0.01" value="0" required></label>
+            <label>Verzendvergoeding koper (€)<input id="shippingInput" type="number" min="0" step="0.01" value="0"></label>
+            <label>Bestemming<select id="destination"><option value="nederland">Nederland</option><option value="international">Buitenland</option></select></label>
+            <label>Verpakkingsstandaard<select id="ruleSelect"><option value="">Geen</option></select></label>
+            <p id="ruleInfo" class="note"></p>
+            <button>Verkoop boeken</button>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>Verkoopgeschiedenis per shipment</h2>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet na refunds</th><th>Kosten</th><th>Actie</th></tr></thead>
+              <tbody id="salesTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section data-page id="voorraad">
+      <div class="panel">
+        <h2>Kaart toevoegen</h2>
+        <form id="itemForm">
+          <label>Naam<input name="name" required></label>
+          <label>Set<input name="set" required></label>
+          <label>Collectie<select name="collection" id="itemCollection" required></select></label>
+          <label>Aantal<input name="qty" type="number" min="1" required></label>
+          <label>Verkoopprijs (€)<input name="price" type="number" min="0" step="0.01" required></label>
+          <label>Locatie<input name="location"></label>
+          <button>Toevoegen</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>Voorraad</h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Kaart</th><th>Set</th><th>Collectie</th><th>Aantal</th><th>Prijs</th><th>Locatie</th></tr></thead>
+            <tbody id="itemsTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section data-page id="collecties">
+      <div class="panel">
+        <h2>Collecties</h2>
+        <p>Beheer collecties, pas namen en inkoopprijzen aan, of voeg collecties samen.</p>
+        <p><a href="collecties.html">Collecties beheren →</a> · <a href="import.html">CSV importeren →</a></p>
+        <table>
+          <thead><tr><th>Collectie</th><th>Bulk</th><th>Inkoop</th><th>Actie</th></tr></thead>
+          <tbody id="collectionsTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-page id="gegevens">
+      <div class="panel">
+        <h2>Back-ups</h2>
+        <button id="backup">JSON-back-up downloaden</button>
+        <label>Back-up herstellen<input type="file" id="restore" accept=".json"></label>
+      </div>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

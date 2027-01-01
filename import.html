@@ -1,3 +1,148 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CSV Import</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script></head><body><header><h1>📥 CSV Import</h1><a href="./">← Dashboard</a></header><main><div class="panel"><form id="form"><label>CSV-bestand<input type="file" id="csv" accept=".csv" required></label><label>Nieuwe collectie<input id="collection" required></label><label>Inkoopprijs gehele collectie (€)<input id="cost" type="number" min="0" step="0.01" value="0" required></label><label>Standaard locatie<input id="location" placeholder="EN-01"></label><button>Importeren</button></form><p class="note">Ondersteunt CSV met kolommen name/set/qty/price/location of kaartnaam/set/aantal/prijs/locatie. Gebruik puntkomma of komma als scheidingsteken.</p><p id="status"></p></div></main><script>
-(async()=>{await mtgReady;let db=TCG.load();db.collections??=[];db.items??=[];document.getElementById('form').onsubmit=async e=>{e.preventDefault();const file=document.getElementById('csv').files[0],text=(await file.text()).replace(/^\uFEFF/,''),lines=text.trim().split(/\r?\n/),sep=lines[0].includes(';')?';':',',header=lines.shift().split(sep).map(x=>x.trim().toLowerCase()),col=(row,...names)=>{const i=header.findIndex(h=>names.includes(h));return i<0?'':String(row[i]||'').trim().replace(/^"|"$/g,'')};const name=document.getElementById('collection').value.trim();if(db.collections.some(c=>c.name===name))return alert('Collectie bestaat al. Kies een nieuwe naam.');const collection={id:crypto.randomUUID(),name,cost:Number(document.getElementById('cost').value),isBulk:false},rows=[];for(const line of lines){if(!line.trim())continue;const p=line.split(sep),qty=Number(col(p,'qty','quantity','aantal')||1),price=Number(col(p,'price','prijs','sellprice').replace(',','.')),card=col(p,'name','kaartnaam','card name'),set=col(p,'set','setname','edition');if(card&&set&&Number.isSafeInteger(qty)&&qty>0)rows.push({id:crypto.randomUUID(),name:card,set,qty,price:Number.isFinite(price)?price:0,location:col(p,'location','locatie')||document.getElementById('location').value,collection:collection.id})}if(!rows.length)return alert('Geen geldige kaarten gevonden. Controleer de kolommen.');if(!confirm(`${rows.length} voorraadregels importeren in ${name}?`))return;db.collections.push(collection);db.items.push(...rows);try{await TCG.save(db);document.getElementById('status').textContent=`${rows.length} regels geïmporteerd.`}catch(err){document.getElementById('status').textContent=err.message}}})();
-</script></body></html>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CSV Import</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+</head>
+<body>
+  <header>
+    <h1>📥 CSV Import</h1>
+    <div><a href="./">← Dashboard</a> · <a href="collecties.html">Collecties beheren</a></div>
+  </header>
+  <main>
+    <div class="panel">
+      <form id="form">
+        <label>CSV-bestand<input type="file" id="csv" accept=".csv" required></label>
+        <label>Importeren in
+          <select id="collectionMode">
+            <option value="new">Nieuwe collectie</option>
+            <option value="existing">Bestaande collectie</option>
+          </select>
+        </label>
+        <label id="newCollectionField">Naam nieuwe collectie<input id="collection"></label>
+        <label id="existingCollectionField" hidden>Bestaande collectie<select id="existingCollection"></select></label>
+        <label id="costField">Inkoopprijs gehele collectie (€)<input id="cost" type="number" min="0" step="0.01" value="0" required></label>
+        <label>Standaard locatie<input id="location" placeholder="EN-01"></label>
+        <button>Importeren</button>
+      </form>
+      <p class="note">Ondersteunt CSV met kolommen name/set/qty/price/location of kaartnaam/set/aantal/prijs/locatie. Gebruik puntkomma of komma als scheidingsteken.</p>
+      <p id="status" role="status"></p>
+    </div>
+  </main>
+  <script>
+    (async () => {
+      await mtgReady;
+      const $ = id => document.getElementById(id);
+      const db = TCG.load();
+      db.collections ??= [];
+      db.items ??= [];
+
+      function updateCollectionOptions() {
+        const existing = $('existingCollection');
+        existing.innerHTML = db.collections.map(c =>
+          `<option value="${String(c.id).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}">${String(c.name).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}</option>`
+        ).join('');
+        const useExisting = $('collectionMode').value === 'existing' && db.collections.length > 0;
+        $('newCollectionField').hidden = useExisting;
+        $('existingCollectionField').hidden = !useExisting;
+        $('costField').hidden = useExisting;
+        $('collection').required = !useExisting;
+        $('cost').required = !useExisting;
+        existing.required = useExisting;
+      }
+
+      $('collectionMode').addEventListener('change', updateCollectionOptions);
+      updateCollectionOptions();
+
+      $('form').onsubmit = async e => {
+        e.preventDefault();
+        const file = $('csv').files[0];
+        if (!file) return;
+
+        const text = (await file.text()).replace(/^\uFEFF/, '');
+        const lines = text.trim().split(/\r?\n/);
+        if (!lines.length || !lines[0]) {
+          $('status').textContent = 'Het CSV-bestand is leeg.';
+          return;
+        }
+        const sep = lines[0].includes(';') ? ';' : ',';
+        const header = lines.shift().split(sep).map(x => x.trim().toLowerCase());
+        const col = (row, ...names) => {
+          const i = header.findIndex(h => names.includes(h));
+          return i < 0 ? '' : String(row[i] || '').trim().replace(/^"|"$/g, '');
+        };
+
+        const useExisting = $('collectionMode').value === 'existing' && db.collections.length > 0;
+        let collection;
+        if (useExisting) {
+          collection = db.collections.find(c => String(c.id) === $('existingCollection').value);
+          if (!collection) {
+            $('status').textContent = 'Selecteer een bestaande collectie.';
+            return;
+          }
+        } else {
+          const name = $('collection').value.trim();
+          if (!name) {
+            $('status').textContent = 'Vul een naam voor de nieuwe collectie in.';
+            return;
+          }
+          if (db.collections.some(c => c.name.trim().toLowerCase() === name.toLowerCase())) {
+            $('status').textContent = 'Deze collectienaam bestaat al. Kies de bestaande collectie of gebruik een andere naam.';
+            return;
+          }
+          collection = {
+            id: crypto.randomUUID(),
+            name,
+            cost: Number($('cost').value),
+            isBulk: false
+          };
+          if (!Number.isFinite(collection.cost) || collection.cost < 0) {
+            $('status').textContent = 'Vul een geldige inkoopprijs in.';
+            return;
+          }
+        }
+
+        const rows = [];
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const p = line.split(sep);
+          const qty = Number(col(p, 'qty', 'quantity', 'aantal') || 1);
+          const price = Number(col(p, 'price', 'prijs', 'sellprice').replace(',', '.'));
+          const card = col(p, 'name', 'kaartnaam', 'card name');
+          const set = col(p, 'set', 'setname', 'edition');
+          if (card && set && Number.isSafeInteger(qty) && qty > 0) {
+            rows.push({
+              id: crypto.randomUUID(),
+              name: card,
+              set,
+              qty,
+              price: Number.isFinite(price) ? price : 0,
+              location: col(p, 'location', 'locatie') || $('location').value,
+              collection: collection.id
+            });
+          }
+        }
+        if (!rows.length) {
+          $('status').textContent = 'Geen geldige kaarten gevonden. Controleer de kolommen.';
+          return;
+        }
+        if (!confirm(`${rows.length} voorraadregels importeren in ${collection.name}?`)) return;
+
+        if (!useExisting) db.collections.push(collection);
+        db.items.push(...rows);
+        try {
+          await TCG.save(db);
+          $('status').textContent = `${rows.length} regels geïmporteerd in ${collection.name}.`;
+        } catch (err) {
+          $('status').textContent = `Opslaan mislukt: ${err.message}`;
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
