@@ -82,6 +82,14 @@
     <section data-page id="verkoopgeschiedenis">
       <div class="panel">
         <h2>Verkoopgeschiedenis</h2>
+        <label>Sorteren op
+          <select id="salesSort">
+            <option value="date-desc">Datum (nieuwste eerst)</option>
+            <option value="date-asc">Datum (oudste eerst)</option>
+            <option value="category-asc">Spelcategorie (A-Z)</option>
+            <option value="category-desc">Spelcategorie (Z-A)</option>
+          </select>
+        </label>
         <label><input id="editGameCategories" type="checkbox"> Spelcategorie toevoegen/bewerken per bestelling</label>
         <div class="scroll">
           <table>

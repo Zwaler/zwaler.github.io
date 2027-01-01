@@ -4,8 +4,9 @@
   async function init() {
     await window.mtgReady;
     const toggle = document.getElementById('editGameCategories');
+    const sort = document.getElementById('salesSort');
     const tbody = document.getElementById('salesTable');
-    if (!toggle || !tbody) return;
+    if (!toggle || !sort || !tbody) return;
 
     const categoryNames = { pokemon: 'Pokémon', magic: 'Magic' };
     const gameCategories = new Map();
@@ -95,9 +96,25 @@
         if (!gameCategories.has(key)) gameCategories.set(key, categories.size === 1 ? [...categories][0] : null);
       }
       tbody.querySelectorAll('tr').forEach(row => updateRow(row, sales, shipments));
+      sortRows();
+    }
+
+    function sortRows() {
+      const rows = [...tbody.querySelectorAll('tr')];
+      const [field, direction] = sort.value.split('-');
+      const multiplier = direction === 'desc' ? -1 : 1;
+      const value = row => field === 'date'
+        ? row.cells[0]?.dataset.isoDate || ''
+        : row.querySelector('[data-game-category-summary]')?.textContent.trim() || '';
+      const sorted = rows
+        .map((row, index) => ({ row, index }))
+        .sort((a, b) => multiplier * value(a.row).localeCompare(value(b.row), 'nl') || a.index - b.index)
+        .map(item => item.row);
+      if (rows.some((row, index) => row !== sorted[index])) tbody.append(...sorted);
     }
 
     toggle.addEventListener('change', refresh);
+    sort.addEventListener('change', sortRows);
     tbody.addEventListener('change', async event => {
       const select = event.target.closest('[data-game-category-order]');
       if (!select) return;
