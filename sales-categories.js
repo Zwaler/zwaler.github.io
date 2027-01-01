@@ -10,6 +10,10 @@
     const categoryNames = { pokemon: 'Pokémon', magic: 'Magic' };
     const gameCategories = new Map();
     const shipmentFrom = row => row.querySelector('summary')?.textContent?.match(/Shipment\s+([^\s·]+)/i)?.[1];
+    const displayDate = value => {
+      const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return match ? `${match[3]}-${match[2]}-${match[1].slice(-2)}` : value;
+    };
     const originalSave = TCG.save.bind(TCG);
     TCG.save = data => {
       for (const sale of data.sales || []) {
@@ -30,6 +34,16 @@
       const orderSales = sales.filter(sale => String(sale.shipment || sale.shipmentId || sale.orderId || '') === shipment);
       const cardSales = orderSales.filter(sale => !sale.shippingLine);
       const order = shipments.find(item => String(item.shipment) === shipment);
+      const summary = row.querySelector('summary');
+      if (summary) {
+        const count = cardSales.reduce((total, sale) => total + Number(sale.qty || 0), 0);
+        summary.textContent = `Shipment ${shipment} · ${count} kaarten · Land: ${order?.country || 'niet herkend'}`;
+      }
+      const dateCell = row.cells[0];
+      if (dateCell) {
+        dateCell.dataset.isoDate ??= dateCell.textContent.trim();
+        dateCell.textContent = displayDate(dateCell.dataset.isoDate);
+      }
       const details = row.querySelector('details');
       let customer = details?.querySelector('[data-shipment-customer]');
       if (details && order && (order.buyer || order.country)) {
