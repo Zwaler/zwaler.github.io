@@ -9,6 +9,7 @@
   <script src="supabase-config.js"></script>
   <script src="cloud.js"></script>
   <script src="app.js" defer></script>
+  <script src="sales-categories.js" defer></script>
   <script src="inventory-quantity.js" defer></script>
   <script src="dashboard-materials.js" defer></script>
   <script src="gmail-nav.js" defer></script>
@@ -81,9 +82,10 @@
     <section data-page id="verkoopgeschiedenis">
       <div class="panel">
         <h2>Verkoopgeschiedenis</h2>
+        <label><input id="editGameCategories" type="checkbox"> Spelcategorie toevoegen/bewerken per bestelling</label>
         <div class="scroll">
           <table>
-            <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet na refunds</th><th>Kosten</th><th>Actie</th></tr></thead>
+            <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet na refunds</th><th>Kosten</th><th>Spelcategorie</th><th>Actie</th></tr></thead>
             <tbody id="salesTable"></tbody>
           </table>
         </div>
