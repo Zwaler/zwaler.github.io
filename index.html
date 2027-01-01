@@ -25,9 +25,10 @@
       <div class="nav-dropdown">
         <button>Verkopen ▾</button>
         <div class="nav-submenu">
-          <button data-tab="verkopen">Handmatig verkopen</button>
+          <button data-tab="verkopen">Verkoopgeschiedenis</button>
           <a href="shipment-import.html">Cardmarket Import</a>
           <a href="bulk.html">Bulk verkopen</a>
+          <button data-tab="verkopen" data-focus="saleForm">Handmatig verkopen</button>
         </div>
       </div>
       <div class="nav-dropdown">
@@ -79,7 +80,16 @@
     <section data-page id="verkopen">
       <div class="grid">
         <div class="panel">
-          <h2>Handmatige verkoop</h2>
+          <h2>Verkoopgeschiedenis</h2>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet na refunds</th><th>Kosten</th><th>Actie</th></tr></thead>
+              <tbody id="salesTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Handmatig verkopen</h2>
           <form id="saleForm">
             <label>Kaart<select name="item" id="saleItem" required></select></label>
             <label>Aantal<input name="qty" type="number" min="1" required></label>
@@ -91,15 +101,6 @@
             <p id="ruleInfo" class="note"></p>
             <button>Verkoop boeken</button>
           </form>
-        </div>
-        <div class="panel">
-          <h2>Verkoopgeschiedenis per shipment</h2>
-          <div class="scroll">
-            <table>
-              <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet na refunds</th><th>Kosten</th><th>Actie</th></tr></thead>
-              <tbody id="salesTable"></tbody>
-            </table>
-          </div>
         </div>
       </div>
     </section>

@@ -10,7 +10,7 @@
   function render() {
     const materials = window.TCG?.load?.().materials || [];
     const value = materials.reduce((total, material) => {
-      if (material.isShippingLabel) return total;
+      if (material.type !== 'sales' || material.isShippingLabel) return total;
       const qty = Number(material.qty || 0);
       const unitCost = Number(material.unitCost || 0);
       return total + (Number.isFinite(qty) && Number.isFinite(unitCost) ? qty * unitCost : 0);
