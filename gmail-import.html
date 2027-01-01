@@ -44,6 +44,7 @@
       <p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p>
       <p id="status" role="status"></p>
       <p><span id="selectionCount">0 berichten geselecteerd</span> <button id="selectAll" disabled>Alles selecteren</button> <button id="batchHandoff" disabled>Geselecteerde berichten importeren</button></p>
+      <label><input type="checkbox" id="issuesOnly"> Alleen bestellingen met fouten en/of zonder passende verpakkingsstandaard</label>
       <div id="results"></div>
     </section>
     <section class="panel">
@@ -68,7 +69,8 @@
       const session=await window.TCG.client.auth.getSession();
       if(!session.data.session){location.replace('login.html');return}
       const $=id=>document.getElementById(id),scope='https://www.googleapis.com/auth/gmail.readonly';
-      let token='',expires=0,tokenClient=null,currentText='',currentEmailDate='';
+      let token='',expires=0,tokenClient=null,currentText='',currentEmailDate='',loadedEmails=[],db=TCG.load();
+      for(const key of ['sales','items','collections','materials','shippingLabels','packagingRules','orderExpenses','shipments'])db[key]??=[];
       const selectedEmails=new Map();
       $('clientId').value=localStorage.getItem('zwemer-gmail-client-id')||'';
       const status=t=>$('status').textContent=t;
@@ -122,6 +124,57 @@
         const date=new Date(Number(internalDate));
         return Number.isFinite(date.getTime())?date.toISOString().slice(0,10):'';
       }
+      function inspectOrder(text){
+        const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
+        const orderStatus=text.match(/^Status:\s*(.+)$/im)?.[1]?.trim();
+        const shipping=Number(String(text.match(/^Shipping\s+([\d,.]+)\s*EUR/im)?.[1]||0).replace(',','.'));
+        const contents=text.split(/Contents:\s*/i)[1]||'';
+        const body=contents.split(/\+{10,}/)[1]||contents;
+        const cards=body.split(/\r?\n/).map(line=>line.trim()).map(line=>{
+          const match=line.match(/^(\d+)x\s+(.+?)\s+\(([^()]*)\)(?:\s+-\s+.*?)?\s+([\d,.]+)\s+EUR$/i);
+          return match?{qty:Number(match[1]),name:match[2],set:match[3]}:null;
+        }).filter(Boolean);
+        const before=text.split(/Contents:/i)[0];
+        const country=before.match(/\n(Spain|Netherlands|Nederland|Germany|France|Belgium|Italy|United Kingdom)\s*$/im)?.[1]||'';
+        const reasons=[];
+        if(!shipment)reasons.push('Shipmentnummer ontbreekt');
+        if(orderStatus?.toLowerCase()!=='paid')reasons.push('Bestelling niet als betaald herkend');
+        if(!cards.length)reasons.push('Kaarten niet herkend');
+        if(shipment&&(db.shipments.some(item=>String(item.shipment)===shipment)||db.sales.some(item=>String(item.shipment)===shipment)))reasons.push('Al geïmporteerd');
+        for(const card of cards){
+          const normalize=value=>String(value||'').trim().toLowerCase();
+          const available=db.items.filter(item=>normalize(item.name)===normalize(card.name)&&normalize(item.set)===normalize(card.set)).reduce((sum,item)=>sum+Math.max(0,Number(item.qty)||0),0);
+          if(available<card.qty)reasons.push('Kaartvoorraad onvoldoende');
+        }
+        const totalQty=cards.reduce((sum,card)=>sum+card.qty,0),cents=value=>Math.round(Number(value||0)*100),domestic=['netherlands','nederland'].includes(country.toLowerCase());
+        const rule=db.packagingRules.find(item=>cents(item.shipping)===cents(shipping)&&totalQty>=Number(item.qtyMin||1)&&totalQty<=Number(item.qtyMax||999999)&&(item.destination==='all'||(item.destination==='domestic'?domestic:item.destination==='international'?!domestic:true)));
+        if(rule){
+          for(const row of rule.materials||[]){
+            const material=db.materials.find(item=>String(item.id)===String(row.id));
+            if(!material||Number(material.qty)<Number(row.qty))reasons.push('Verpakkingsmateriaal onvoldoende');
+          }
+        }
+        return {reasons:[...new Set(reasons)],noPackaging:!rule};
+      }
+      function renderResults(){
+        const visible=loadedEmails.filter(email=>!$('issuesOnly').checked||email.inspection.reasons.length||email.inspection.noPackaging);
+        $('results').replaceChildren();
+        for(const email of visible){
+          const row=document.createElement('div'),label=document.createElement('label'),check=document.createElement('input'),btn=document.createElement('button');
+          check.type='checkbox';
+          check.checked=selectedEmails.has(email.id);
+          check.setAttribute('aria-label','Selecteer '+email.subject);
+          check.onchange=()=>{if(check.checked)selectedEmails.set(email.id,{text:email.text,emailDate:email.receivedDate});else selectedEmails.delete(email.id);updateSelectionCount()};
+          label.append(check,document.createTextNode(' Selecteer'));
+          btn.type='button';
+          btn.innerHTML='<strong>'+esc(email.subject)+'</strong><br><small>'+esc(email.date)+' · '+esc(email.from)+'</small>';
+          const flags=[...email.inspection.reasons,...(email.inspection.noPackaging?['Geen passende verpakkingsstandaard gevonden']:[])];
+          if(flags.length){const note=document.createElement('small');note.className='muted';note.textContent=' · '+flags.join(' · ');btn.append(document.createElement('br'),note)}
+          btn.onclick=()=>{currentText=email.text;currentEmailDate=email.receivedDate;$('preview').value=email.text;$('selected').textContent=email.subject+' · '+email.date};
+          row.append(label,btn);$('results').append(row);
+        }
+        updateSelectionCount();
+      }
       function extract(part){
         let plain=[],html=[];
         function walk(p){if(p.mimeType==='text/plain'&&p.body?.data)plain.push(decode(p.body.data));if(p.mimeType==='text/html'&&p.body?.data)html.push(decode(p.body.data));(p.parts||[]).forEach(walk)}
@@ -133,7 +186,7 @@
       $('search').onclick=async()=>{
         try{
           if(!token||Date.now()>expires-30000){status('Klik eerst op Verbinden.');return}
-          const q=query();$('results').replaceChildren();selectedEmails.clear();updateSelectionCount();status('Berichten ophalen...');
+          const q=query();$('results').replaceChildren();loadedEmails=[];selectedEmails.clear();updateSelectionCount();status('Berichten ophalen...');
           let page='',ids=[],pages=0;
           do{
             const params=new URLSearchParams({q,maxResults:'500'});if(page)params.set('pageToken',page);
@@ -147,18 +200,12 @@
             const data=await api('messages/'+encodeURIComponent(item.id)+'?format=full');
             const headers=data.payload?.headers||[],h=n=>headers.find(x=>x.name.toLowerCase()===n)?.value||'';
             if(!/(^|[<\s])noreply@cardmarket\.com([>\s]|$)/i.test(h('from')))continue;
-            const text=extract(data.payload||{}),subject=h('subject')||'(zonder onderwerp)',row=document.createElement('div'),label=document.createElement('label'),check=document.createElement('input'),btn=document.createElement('button');
-            check.type='checkbox';
-            check.setAttribute('aria-label','Selecteer '+subject);
+            const text=extract(data.payload||{}),subject=h('subject')||'(zonder onderwerp)';
             const receivedDate=emailDate(data.internalDate);
-            check.onchange=()=>{if(check.checked)selectedEmails.set(item.id,{text,emailDate:receivedDate});else selectedEmails.delete(item.id);updateSelectionCount()};
-            label.append(check,document.createTextNode(' Selecteer'));
-            btn.type='button';
-            btn.innerHTML='<strong>'+esc(subject)+'</strong><br><small>'+esc(h('date'))+' · '+esc(h('from'))+'</small>';
-            btn.onclick=()=>{currentText=text;currentEmailDate=receivedDate;$('preview').value=text;$('selected').textContent=subject+' · '+h('date')};
-            row.append(label,btn);$('results').append(row);loaded++;
+            loadedEmails.push({id:item.id,text,subject,date:h('date'),from:h('from'),receivedDate,inspection:inspectOrder(text)});loaded++;
             if(loaded%20===0)status(loaded+' berichten geladen...');
           }
+          renderResults();
           status(loaded+' Cardmarket-berichten geladen.');
         }catch(e){status('Zoeken mislukt: '+e.message)}
       };
@@ -182,6 +229,7 @@
         $('selectAll').disabled=checkboxes.length===0;
         $('selectAll').textContent=checkboxes.length>0&&checkboxes.every(check=>check.checked)?'Alles deselecteren':'Alles selecteren';
       }
+      $('issuesOnly').onchange=renderResults;
       $('selectAll').onclick=()=>{
         const checkboxes=[...$('results').querySelectorAll('input[type="checkbox"]')];
         const select=checkboxes.some(check=>!check.checked);
