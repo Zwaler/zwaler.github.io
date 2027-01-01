@@ -8,4 +8,4 @@ ZWEMER TCG DASHBOARD - TESTVERSIE
 6. Controleer inloggen, voorraad, import, handmatige verkoop, shipment, refunds, materialen en back-up met TESTGEGEVENS.
 7. De code is op syntaxis gecontroleerd, maar niet live met jouw Supabase-account getest. Gebruik nog geen echte verkopen totdat de controles slagen.
 
-BELANGRIJK: CSV-import is een basisparser; CSV met complexe aanhalingstekens/komma's in kaartnamen vraagt nog een robuustere parser. De Cardmarket parser ondersteunt de gedeelde voorbeeldopmaak. Via Gmail kunnen Cardmarket-berichten worden opgehaald en automatisch geanalyseerd; controleer de bestelling en bevestig het boeken in Cardmarket Import. Handmatig plakken is beschikbaar als back-up.
+BELANGRIJK: CSV-import is een basisparser; CSV met complexe aanhalingstekens/komma's in kaartnamen vraagt nog een robuustere parser. De Cardmarket parser ondersteunt de gedeelde voorbeeldopmaak. Via Gmail kun je een of meerdere Cardmarket-berichten selecteren en automatisch laten analyseren; controleer elke bestelling en bevestig het boeken in Cardmarket Import. Handmatig plakken is beschikbaar als back-up.
