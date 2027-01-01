@@ -31,13 +31,6 @@
         <form id="ruleForm">
           <label>Naam<input name="name" required></label>
           <label>Vaste verzendvergoeding (€)<input name="shipping" type="number" min="0" step="0.01" value="10.75" required></label>
-          <label>Bestemming
-            <select name="destination">
-              <option value="all">Alle landen</option>
-              <option value="domestic">Nederland</option>
-              <option value="international">Buitenland</option>
-            </select>
-          </label>
           <label>Minimaal kaarten<input name="qtyMin" type="number" min="1" value="1" required></label>
           <label>Maximaal kaarten<input name="qtyMax" type="number" min="1" value="999" required></label>
           <label>Verzendlabel<select name="labelId" id="labelSelect"></select></label>
@@ -65,6 +58,14 @@
       db.shippingLabels ??= [];
       db.packagingRules ??= [];
       db.materials ??= [];
+      let migratedDestinations = false;
+      db.packagingRules.forEach(rule => {
+        if (Object.prototype.hasOwnProperty.call(rule, 'destination')) {
+          delete rule.destination;
+          migratedDestinations = true;
+        }
+      });
+      if (migratedDestinations) await TCG.save(db);
       let editingRuleId = null;
 
       const materials = () => db.materials.filter(m => m.type === 'sales' && !m.isShippingLabel);
@@ -108,7 +109,7 @@
             return { name: m?.name || 'Onbekend', qty: x.qty, cost: Number(m?.unitCost || 0) * x.qty, missing: !m || Number(m.qty) < x.qty };
           });
           const cost = Number(label?.price || 0) + parts.reduce((n, p) => n + p.cost, 0);
-          return `<div class="panel"><strong>${esc(r.name)}</strong> · vergoeding ${money(r.shipping)} · ${esc(r.destination)} · ${r.qtyMin}–${r.qtyMax} kaarten<p>Label: ${esc(label?.name || 'Geen')} ${money(label?.price || 0)}</p>${parts.map(p => `<p>${p.qty}× ${esc(p.name)}: ${money(p.cost)} ${p.missing ? '🔴 onvoldoende voorraad' : ''}</p>`).join('')}<p><strong>Totale kosten: ${money(cost)} · Resterend: ${money(r.shipping - cost)}</strong></p><button type="button" data-edit-rule="${esc(r.id)}">Bewerken</button> <button type="button" data-rule="${esc(r.id)}">Verwijderen</button></div>`;
+          return `<div class="panel"><strong>${esc(r.name)}</strong> · vergoeding ${money(r.shipping)} · ${r.qtyMin}–${r.qtyMax} kaarten<p>Label: ${esc(label?.name || 'Geen')} ${money(label?.price || 0)}</p>${parts.map(p => `<p>${p.qty}× ${esc(p.name)}: ${money(p.cost)} ${p.missing ? '🔴 onvoldoende voorraad' : ''}</p>`).join('')}<p><strong>Totale kosten: ${money(cost)} · Resterend: ${money(r.shipping - cost)}</strong></p><button type="button" data-edit-rule="${esc(r.id)}">Bewerken</button> <button type="button" data-rule="${esc(r.id)}">Verwijderen</button></div>`;
         }).join('') || 'Geen standaarden.';
       }
 
@@ -154,7 +155,6 @@
           id: editingRuleId || crypto.randomUUID(),
           name: String(f.get('name')).trim(),
           shipping,
-          destination: f.get('destination'),
           qtyMin: min,
           qtyMax: max,
           labelId: f.get('labelId'),
@@ -190,7 +190,6 @@
           editingRuleId = rule.id;
           $('ruleForm').elements.name.value = rule.name;
           $('ruleForm').elements.shipping.value = rule.shipping;
-          $('ruleForm').elements.destination.value = rule.destination || 'all';
           $('ruleForm').elements.qtyMin.value = rule.qtyMin;
           $('ruleForm').elements.qtyMax.value = rule.qtyMax;
           render();
