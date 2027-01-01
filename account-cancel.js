@@ -80,14 +80,18 @@
       if (!sales.length) return alert('Geen verkoopregels gevonden');
       const shipmentInfo = (current.shipments || []).find(s => String(s.shipment) === shipment);
       const manualSale = shipment.startsWith('manual-');
+      const cardSales = sales.filter(s => !s.shippingLine);
+      const allSalesHistorical = cardSales.length > 0 && cardSales.every(s => s.historical === true);
       const legacyHistorical = !manualSale && shipmentInfo?.historical == null && sales.every(s => s.historical == null)
         ? confirm('Is dit een historische verkoop? Kies OK als de kaarten niet in de actuele voorraad horen; kies Annuleren als de voorraad wel moet worden teruggezet.')
         : false;
-      const historical = shipmentInfo?.historical === true || legacyHistorical;
+      const historical = shipmentInfo?.historical === true || allSalesHistorical || legacyHistorical;
       const total = sales.reduce((sum, sale) => sum + Number(sale.revenue || 0), 0);
       const stockMessage = historical
         ? 'Dit is een historische verkoop: voorraad wordt niet aangepast.'
-        : 'Kaarten en gebruikte materialen worden teruggezet.';
+        : cardSales.some(s => s.historical === true)
+          ? 'Historische kaarten blijven ongewijzigd; overige kaarten en gebruikte materialen worden teruggezet.'
+          : 'Kaarten en gebruikte materialen worden teruggezet.';
       if (!confirm(`Shipment ${shipment} annuleren?\n\n${sales.length} verkoopregels, omzet €${total.toFixed(2)}.\n${stockMessage} Eventuele refunds en kostenregistraties worden verwijderd.\n\nDit verandert alleen jouw administratie, niet Cardmarket of de betaling.`)) return;
 
       const fresh = db();

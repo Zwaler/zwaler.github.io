@@ -44,7 +44,6 @@
       <p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p>
       <p id="status" role="status"></p>
       <p><span id="selectionCount">0 berichten geselecteerd</span> <button id="selectAll" disabled>Alles selecteren</button> <button id="batchHandoff" disabled>Geselecteerde berichten importeren</button></p>
-      <label><input type="checkbox" id="issuesOnly"> Alleen bestellingen met fouten en/of zonder passende verpakkingsstandaard</label>
       <div id="results"></div>
     </section>
     <section class="panel">
@@ -157,9 +156,8 @@
         return {reasons:[...new Set(reasons)],noPackaging:!rule};
       }
       function renderResults(){
-        const visible=loadedEmails.filter(email=>!$('issuesOnly').checked||email.inspection.reasons.length||email.inspection.noPackaging);
         $('results').replaceChildren();
-        for(const email of visible){
+        for(const email of loadedEmails){
           const row=document.createElement('div'),label=document.createElement('label'),check=document.createElement('input'),btn=document.createElement('button');
           check.type='checkbox';
           check.checked=selectedEmails.has(email.id);
@@ -229,7 +227,6 @@
         $('selectAll').disabled=checkboxes.length===0;
         $('selectAll').textContent=checkboxes.length>0&&checkboxes.every(check=>check.checked)?'Alles deselecteren':'Alles selecteren';
       }
-      $('issuesOnly').onchange=renderResults;
       $('selectAll').onclick=()=>{
         const checkboxes=[...$('results').querySelectorAll('input[type="checkbox"]')];
         const select=checkboxes.some(check=>!check.checked);

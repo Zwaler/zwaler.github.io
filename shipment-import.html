@@ -15,6 +15,8 @@
     <div class="panel">
       <h2>E-mail analyseren</h2>
       <p id="batchStatus" role="status"></p>
+      <label><input type="checkbox" id="issuesOnly"> Alleen bestellingen met fouten en/of zonder passende verpakkingsstandaard handmatig controleren</label>
+      <p class="muted">Als je dit aanvinkt, worden probleemloze bestellingen automatisch als historisch geboekt; bestellingen met problemen blijven klaarstaan voor controle.</p>
       <textarea id="raw" rows="15" placeholder="Plak hier de volledige shipmentmail"></textarea>
       <label><input type="checkbox" id="smart" checked> Smart Location: alfabetische locaties, FIFO per collectie</label>
       <button id="analyze">E-mail analyseren</button>
@@ -36,7 +38,7 @@
       const $=id=>document.getElementById(id);
       const money=n=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(n);
       const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      let db=TCG.load(),order=null,plan=null,pendingEmails=[],pendingIndex=0,savedCount=0,skippedCount=0;
+      let db=TCG.load(),order=null,plan=null,pendingEmails=[],pendingIndex=0,savedCount=0,skippedCount=0,autoBooking=false;
       for(const key of ['sales','items','collections','materials','shippingLabels','packagingRules','orderExpenses','shipments'])db[key]??=[];
 
       function amount(value){return Number(String(value).replace(',','.'))}
@@ -130,6 +132,37 @@
         $('book').disabled=!!(!currentPlan||missingStock||invalidDate||known||!order?.shipment||order.status?.toLowerCase()!=='paid');
       }
 
+      function batchReviewReasons(){
+        if(!order)return ['Bestelling niet geanalyseerd'];
+        const historicalOrder={...order,cards:order.cards.map(card=>({...card,historical:true}))};
+        const currentPlan=planOrder(historicalOrder),reasons=[];
+        if(!order.shipment)reasons.push('Shipmentnummer ontbreekt');
+        if(order.status?.toLowerCase()!=='paid')reasons.push('Bestelling niet als betaald herkend');
+        if(!order.cards.length)reasons.push('Kaarten niet herkend');
+        if(db.shipments.some(item=>String(item.shipment)===String(order.shipment))||db.sales.some(item=>String(item.shipment)===String(order.shipment)))reasons.push('Al geïmporteerd');
+        reasons.push(...currentPlan.missing);
+        if(!currentPlan.packaging)reasons.push('Geen passende verpakkingsstandaard gevonden');
+        return [...new Set(reasons)];
+      }
+
+      async function autoBookIfClear(){
+        if(!$('issuesOnly').checked||!pendingEmails.length||!order||autoBooking)return;
+        const reasons=batchReviewReasons();
+        if(reasons.length){
+          $('batchStatus').textContent=`Bericht ${pendingIndex+1} van ${pendingEmails.length} vraagt om controle: ${reasons.join('; ')}`;
+          return;
+        }
+        autoBooking=true;
+        order.cards.forEach(card=>card.historical=true);
+        preview();
+        $('batchStatus').textContent=`Bericht ${pendingIndex+1} van ${pendingEmails.length} wordt automatisch historisch geboekt.`;
+        try{
+          await bookOrder(true);
+        }finally{
+          autoBooking=false;
+        }
+      }
+
       $('analyze').onclick=()=>{
         order=null;plan=null;$('overwrite').checked=false;$('overwriteOption').hidden=true;$('book').disabled=true;$('preview').replaceChildren();
         order=parse($('raw').value,pendingEmails[pendingIndex]?.emailDate);
@@ -140,6 +173,7 @@
         }
         preview();
         $('status').textContent='E-mail geanalyseerd. Controleer de bestelling en bevestig het boeken.';
+        void autoBookIfClear();
       };
 
       function finishOrAdvance(message){
@@ -172,7 +206,9 @@
       $('historyDate').onchange=()=>{if(order)preview()};
       $('historyDate').value=new Date().toISOString().slice(0,10);
 
-      $('book').onclick=async()=>{
+      $('issuesOnly').onchange=()=>{void autoBookIfClear()};
+
+      async function bookOrder(automatic=false){
         if(!order||!plan)return;
         const historical=order.cards.some(card=>card.historical);
         const allHistorical=order.cards.every(card=>card.historical);
@@ -186,7 +222,7 @@
           :overwriteMissing
           ?`Shipment ${order.shipment} boeken? Ontbrekende kaarten worden als verkocht geregistreerd zonder voorraad af te boeken.`
           :`Shipment ${order.shipment} boeken en voorraad afboeken?`;
-        if(!confirm(confirmation))return;
+        if(!automatic&&!confirm(confirmation))return;
         const originalDb=db;
         db=structuredClone(db);
         const currentPlan=planOrder(order);
@@ -205,7 +241,7 @@
             db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0,historical:isHistorical});
           }
         }
-        db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission});
+        db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission,historical:allHistorical});
         if(currentPlan.packaging){
           if(!allHistorical)for(const row of currentPlan.packaging.rows)row.material.qty-=row.qty;
           db.orderExpenses.push({id:crypto.randomUUID(),date,shipment:order.shipment,postage:Number(currentPlan.packaging.label?.price||0),materialCost:currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0),materials:currentPlan.packaging.rows.map(row=>({id:row.material?.id||row.id,qty:row.qty,cost:row.cost}))});
@@ -220,7 +256,8 @@
           db=originalDb;
           $('status').textContent='Opslaan mislukt: '+error.message;
         }
-      };
+      }
+      $('book').onclick=()=>bookOrder();
 
       function loadPendingEmails(){
         const list=sessionStorage.getItem('zwemer-pending-shipment-emails');
