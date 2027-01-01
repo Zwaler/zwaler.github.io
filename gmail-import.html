@@ -40,6 +40,7 @@
       <p>Afzender: <strong>noreply@cardmarket.com</strong> · onderwerp bevat <strong>Shipment ... : Please ship</strong></p>
       <label>Periode <select id="window"><option value="7">Afgelopen 7 dagen</option><option value="30" selected>Afgelopen 30 dagen</option><option value="90">Afgelopen 90 dagen</option><option value="365">Afgelopen jaar</option><option value="custom">Eigen datumbereik</option></select></label>
       <span id="custom" hidden><label>Van <input id="from" type="date"></label><label>Tot en met <input id="to" type="date"></label></span>
+      <label><input type="checkbox" id="hideImported" checked> Al geïmporteerde shipments wegfilteren</label>
       <button id="search">Berichten zoeken</button>
       <p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p>
       <p id="status" role="status"></p>
@@ -159,6 +160,11 @@
       function renderResults(){
         $('results').replaceChildren();
         for(const email of loadedEmails){
+          const alreadyImported=email.inspection.reasons.includes('Al geïmporteerd');
+          if($('hideImported').checked&&alreadyImported){
+            selectedEmails.delete(email.id);
+            continue;
+          }
           const row=document.createElement('div'),label=document.createElement('label'),check=document.createElement('input'),btn=document.createElement('button');
           check.type='checkbox';
           check.checked=selectedEmails.has(email.id);
@@ -174,6 +180,7 @@
         }
         updateSelectionCount();
       }
+      $('hideImported').onchange=renderResults;
       function extract(part){
         let plain=[],html=[];
         function walk(p){if(p.mimeType==='text/plain'&&p.body?.data)plain.push(decode(p.body.data));if(p.mimeType==='text/html'&&p.body?.data)html.push(decode(p.body.data));(p.parts||[]).forEach(walk)}
@@ -205,7 +212,8 @@
             if(loaded%20===0)status(loaded+' berichten geladen...');
           }
           renderResults();
-          status(loaded+' Cardmarket-berichten geladen.');
+          const hidden=$('hideImported').checked?loadedEmails.filter(email=>email.inspection.reasons.includes('Al geïmporteerd')).length:0;
+          status(loaded+' Cardmarket-berichten geladen.'+(hidden?' '+hidden+' al geïmporteerde shipment'+(hidden===1?'':'s')+' weggefilterd.':''));
         }catch(e){status('Zoeken mislukt: '+e.message)}
       };
       $('copy').onclick=async()=>{
