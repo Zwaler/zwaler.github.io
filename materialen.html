@@ -31,8 +31,9 @@
     </div>
     <div class="panel">
       <h2>Voorraad en waarde</h2>
+      <label><input id="showDestructiveActions" type="checkbox"> Geavanceerde acties tonen (voorraad resetten of materiaal volledig verwijderen)</label>
       <table>
-        <thead><tr><th>Materiaal</th><th>Voorraad</th><th>Prijs/stuk</th><th>Voorraadwaarde</th><th>Actie</th></tr></thead>
+        <thead><tr><th>Materiaal</th><th>Voorraad</th><th>Prijs/stuk</th><th>Voorraadwaarde</th><th id="actionsHeading" hidden>Actie</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       <p id="total"></p>
@@ -60,10 +61,13 @@
       const db = TCG.load();
       db.materials ??= [];
       db.materialPurchases ??= [];
+      db.packagingRules ??= [];
 
       function render() {
         const materials = db.materials.filter(m => m.type === type && !m.isShippingLabel);
-        $('rows').innerHTML = materials.map(m => `<tr><td>${esc(m.name)}</td><td>${Number(m.qty)}</td><td>${money(Number(m.unitCost) || 0)}</td><td>${money(Number(m.qty || 0) * Number(m.unitCost || 0))}</td><td><button type="button" data-reset-material="${esc(m.id)}">Voorraad en waarde resetten</button></td></tr>`).join('');
+        const showActions = $('showDestructiveActions').checked;
+        $('actionsHeading').hidden = !showActions;
+        $('rows').innerHTML = materials.map(m => `<tr><td>${esc(m.name)}</td><td>${Number(m.qty)}</td><td>${money(Number(m.unitCost) || 0)}</td><td>${money(Number(m.qty || 0) * Number(m.unitCost || 0))}</td><td${showActions ? '' : ' hidden'}><button type="button" data-reset-material="${esc(m.id)}">Voorraad en waarde resetten</button>${type === 'sales' ? ` <button type="button" data-delete-material="${esc(m.id)}">Volledig verwijderen</button>` : ''}</td></tr>`).join('');
         $('total').textContent = 'Totale voorraadwaarde: ' + money(materials.reduce((n, m) => n + Number(m.qty || 0) * Number(m.unitCost || 0), 0));
         $('purchaseRows').innerHTML = db.materialPurchases
           .filter(p => db.materials.some(m => String(m.id) === String(p.materialId) && m.type === type && !m.isShippingLabel))
@@ -102,6 +106,51 @@
       };
 
       $('rows').onclick = async e => {
+        const deleteButton = e.target.closest('[data-delete-material]');
+        if (deleteButton) {
+          const material = db.materials.find(m => String(m.id) === deleteButton.dataset.deleteMaterial && m.type === 'sales' && !m.isShippingLabel);
+          if (!material) return;
+          const purchases = db.materialPurchases.filter(p => String(p.materialId) === String(material.id)).length;
+          const standards = db.packagingRules.filter(rule => (rule.materials || []).some(row => String(row.id) === String(material.id))).length;
+          if (!confirm(`"${material.name}" volledig verwijderen? Dit verwijdert ook ${purchases} inkoopregel(s) en haalt het materiaal uit ${standards} verpakkingsstandaard(en). Bestaande verzendkosten blijven behouden, maar materiaalverwijzingen worden verwijderd. Deze actie kan niet ongedaan worden gemaakt.`)) return;
+
+          const previousMaterials = db.materials;
+          const previousPurchases = db.materialPurchases;
+          const previousRules = db.packagingRules;
+          const previousExpenses = db.orderExpenses;
+          const previousCancelledShipments = db.cancelledShipments;
+          db.materials = db.materials.filter(m => m !== material);
+          db.materialPurchases = db.materialPurchases.filter(p => String(p.materialId) !== String(material.id));
+          db.packagingRules = db.packagingRules.map(rule => ({
+            ...rule,
+            materials: (rule.materials || []).filter(row => String(row.id) !== String(material.id))
+          }));
+          const removeMaterialUsage = expenses => expenses?.map(expense => ({
+            ...expense,
+            materials: (expense.materials || []).filter(row => String(row.id) !== String(material.id))
+          }));
+          if (db.orderExpenses) db.orderExpenses = removeMaterialUsage(db.orderExpenses);
+          if (db.cancelledShipments) {
+            db.cancelledShipments = db.cancelledShipments.map(shipment => ({
+              ...shipment,
+              expenses: removeMaterialUsage(shipment.expenses)
+            }));
+          }
+          try {
+            await TCG.save(db);
+            render();
+            $('status').textContent = `"${material.name}" en de bijbehorende materiaalverwijzingen zijn volledig verwijderd.`;
+          } catch (err) {
+            db.materials = previousMaterials;
+            db.materialPurchases = previousPurchases;
+            db.packagingRules = previousRules;
+            db.orderExpenses = previousExpenses;
+            db.cancelledShipments = previousCancelledShipments;
+            $('status').textContent = 'Verwijderen mislukt: ' + err.message;
+          }
+          return;
+        }
+
         const button = e.target.closest('[data-reset-material]');
         if (!button) return;
         const material = db.materials.find(m => String(m.id) === button.dataset.resetMaterial && m.type === type && !m.isShippingLabel);
@@ -123,6 +172,8 @@
           $('status').textContent = 'Resetten mislukt: ' + err.message;
         }
       };
+
+      $('showDestructiveActions').onchange = render;
 
       $('purchaseRows').onclick = async e => {
         const deleteButton = e.target.closest('[data-delete-purchase]');

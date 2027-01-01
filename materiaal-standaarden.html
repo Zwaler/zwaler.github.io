@@ -1,3 +1,221 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verpakkingsstandaarden</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script></head><body><header><h1>📦 Verpakkingsstandaarden</h1><a href="./">← Dashboard</a></header><main><div class="grid"><div class="panel"><h2>PostNL-labels</h2><p class="note">Labels worden pas bij verzending gekocht en tellen nooit mee als materiaalvoorraad.</p><form id="labelForm"><label>Naam<input name="name" placeholder="PostNL Internationaal" required></label><label>Vaste prijs (€)<input name="price" type="number" min="0" step="0.01" value="10" required></label><button>Label opslaan</button></form><div id="labels"></div></div><div class="panel"><h2>Nieuwe standaard</h2><form id="ruleForm"><label>Naam<input name="name" required></label><label>Vaste verzendvergoeding (€)<input name="shipping" type="number" min="0" step="0.01" value="10.75" required></label><label>Bestemming<select name="destination"><option value="all">Alle landen</option><option value="domestic">Nederland</option><option value="international">Buitenland</option></select></label><label>Minimaal kaarten<input name="qtyMin" type="number" min="1" value="1" required></label><label>Maximaal kaarten<input name="qtyMax" type="number" min="1" value="999" required></label><label>Verzendlabel<select name="labelId" id="labelSelect"></select></label><h3>Materialen uit Verkoopmaterialen</h3><div id="materialRows"></div><button type="button" id="addRow">+ Materiaal</button> <button>Standaard opslaan</button></form></div></div><div class="panel"><h2>Standaarden en berekeningen</h2><div id="rules"></div></div><p id="status"></p></main><script>
-(async()=>{await mtgReady;const $=id=>document.getElementById(id),money=n=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(n),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let db=TCG.load();db.shippingLabels??=[];db.packagingRules??=[];db.materials??=[];const materials=()=>db.materials.filter(m=>m.type==='sales'&&!m.isShippingLabel);async function save(){await TCG.save(db);render()}function addRow(){const el=document.createElement('div');el.className='materialRow';el.innerHTML=`<select class="mat">${materials().map(m=>`<option value="${esc(m.id)}">${esc(m.name)} (${money(m.unitCost)}/stuk, voorraad ${m.qty})</option>`).join('')}</select><input class="qty" type="number" min="1" value="1"><button type="button" class="remove">×</button>`;el.querySelector('.remove').onclick=()=>el.remove();$('materialRows').append(el)}$('addRow').onclick=addRow;function render(){$('labels').innerHTML=db.shippingLabels.map(l=>`<p>${esc(l.name)}: ${money(l.price)} <button data-label="${esc(l.id)}">Verwijderen</button></p>`).join('');$('labelSelect').innerHTML='<option value="">Geen label</option>'+db.shippingLabels.map(l=>`<option value="${esc(l.id)}">${esc(l.name)} ${money(l.price)}</option>`).join('');$('rules').innerHTML=db.packagingRules.map(r=>{const label=db.shippingLabels.find(l=>l.id===r.labelId),parts=(r.materials||[]).map(x=>{const m=db.materials.find(m=>String(m.id)===String(x.id));return {name:m?.name||'Onbekend',qty:x.qty,cost:Number(m?.unitCost||0)*x.qty,missing:!m||Number(m.qty)<x.qty}}),cost=Number(label?.price||0)+parts.reduce((n,p)=>n+p.cost,0);return `<div class="panel"><strong>${esc(r.name)}</strong> · vergoeding ${money(r.shipping)} · ${esc(r.destination)} · ${r.qtyMin}–${r.qtyMax} kaarten<p>Label: ${esc(label?.name||'Geen')} ${money(label?.price||0)}</p>${parts.map(p=>`<p>${p.qty}× ${esc(p.name)}: ${money(p.cost)} ${p.missing?'🔴 onvoldoende voorraad':''}</p>`).join('')}<p><strong>Totale kosten: ${money(cost)} · Resterend: ${money(r.shipping-cost)}</strong></p><button data-rule="${esc(r.id)}">Verwijderen</button></div>`}).join('')||'Geen standaarden.'} $('labelForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);db.shippingLabels.push({id:crypto.randomUUID(),name:f.get('name'),price:Number(f.get('price'))});await save();e.target.reset()};$('ruleForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),min=Number(f.get('qtyMin')),max=Number(f.get('qtyMax')),materials=[...document.querySelectorAll('.materialRow')].map(x=>({id:x.querySelector('.mat').value,qty:Number(x.querySelector('.qty').value)}));if(max<min||materials.some(x=>!x.id||!Number.isSafeInteger(x.qty)||x.qty<1))return alert('Controleer de materialen en aantallen');db.packagingRules.push({id:crypto.randomUUID(),name:f.get('name'),shipping:Number(f.get('shipping')),destination:f.get('destination'),qtyMin:min,qtyMax:max,labelId:f.get('labelId'),materials});await save();e.target.reset();$('materialRows').innerHTML=''};document.addEventListener('click',async e=>{const l=e.target.closest('[data-label]'),r=e.target.closest('[data-rule]');if(l){if(db.packagingRules.some(x=>x.labelId===l.dataset.label))return alert('Verwijder eerst de standaard die dit label gebruikt');db.shippingLabels=db.shippingLabels.filter(x=>x.id!==l.dataset.label);await save()}if(r){db.packagingRules=db.packagingRules.filter(x=>x.id!==r.dataset.rule);await save()}});render()})();
-</script></body></html>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Verpakkingsstandaarden</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+</head>
+<body>
+  <header>
+    <h1>📦 Verpakkingsstandaarden</h1>
+    <a href="./">← Dashboard</a>
+  </header>
+  <main>
+    <div class="grid">
+      <div class="panel">
+        <h2>PostNL-labels</h2>
+        <p class="note">Labels worden pas bij verzending gekocht en tellen nooit mee als materiaalvoorraad.</p>
+        <form id="labelForm">
+          <label>Naam<input name="name" placeholder="PostNL Internationaal" required></label>
+          <label>Vaste prijs (€)<input name="price" type="number" min="0" step="0.01" value="10" required></label>
+          <button>Label opslaan</button>
+        </form>
+        <div id="labels"></div>
+      </div>
+      <div class="panel">
+        <h2 id="ruleFormTitle">Nieuwe standaard</h2>
+        <form id="ruleForm">
+          <label>Naam<input name="name" required></label>
+          <label>Vaste verzendvergoeding (€)<input name="shipping" type="number" min="0" step="0.01" value="10.75" required></label>
+          <label>Bestemming
+            <select name="destination">
+              <option value="all">Alle landen</option>
+              <option value="domestic">Nederland</option>
+              <option value="international">Buitenland</option>
+            </select>
+          </label>
+          <label>Minimaal kaarten<input name="qtyMin" type="number" min="1" value="1" required></label>
+          <label>Maximaal kaarten<input name="qtyMax" type="number" min="1" value="999" required></label>
+          <label>Verzendlabel<select name="labelId" id="labelSelect"></select></label>
+          <h3>Materialen uit Verkoopmaterialen</h3>
+          <div id="materialRows"></div>
+          <button type="button" id="addRow">+ Materiaal</button>
+          <button id="saveRule">Standaard opslaan</button>
+          <button type="button" id="cancelEdit" hidden>Annuleren</button>
+        </form>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Standaarden en berekeningen</h2>
+      <div id="rules"></div>
+    </div>
+    <p id="status"></p>
+  </main>
+  <script>
+    (async () => {
+      await mtgReady;
+      const $ = id => document.getElementById(id);
+      const money = n => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(n);
+      const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const db = TCG.load();
+      db.shippingLabels ??= [];
+      db.packagingRules ??= [];
+      db.materials ??= [];
+      let editingRuleId = null;
+
+      const materials = () => db.materials.filter(m => m.type === 'sales' && !m.isShippingLabel);
+
+      async function save() {
+        try {
+          await TCG.save(db);
+          render();
+          $('status').textContent = 'Wijzigingen opgeslagen.';
+          return true;
+        } catch (err) {
+          $('status').textContent = 'Opslaan mislukt: ' + err.message;
+          return false;
+        }
+      }
+
+      function addRow(materialId = '', qty = 1) {
+        const el = document.createElement('div');
+        el.className = 'materialRow';
+        const options = materials().map(m =>
+          `<option value="${esc(m.id)}" ${String(m.id) === String(materialId) ? 'selected' : ''}>${esc(m.name)} (${money(m.unitCost)}/stuk, voorraad ${m.qty})</option>`
+        ).join('');
+        el.innerHTML = `<select class="mat">${options || '<option value="">Geen verkoopmaterialen beschikbaar</option>'}</select><input class="qty" type="number" min="1" value="${esc(qty)}"><button type="button" class="remove" aria-label="Materiaal verwijderen">×</button>`;
+        el.querySelector('.remove').onclick = () => el.remove();
+        $('materialRows').append(el);
+      }
+
+      function render() {
+        $('labels').innerHTML = db.shippingLabels.map(l =>
+          `<p>${esc(l.name)}: ${money(l.price)} <button type="button" data-label="${esc(l.id)}">Verwijderen</button></p>`
+        ).join('');
+        const selectedLabel = $('ruleForm').elements.labelId.value;
+        $('labelSelect').innerHTML = '<option value="">Geen label</option>' + db.shippingLabels.map(l =>
+          `<option value="${esc(l.id)}">${esc(l.name)} ${money(l.price)}</option>`
+        ).join('');
+        if (db.shippingLabels.some(l => String(l.id) === selectedLabel)) $('labelSelect').value = selectedLabel;
+        $('rules').innerHTML = db.packagingRules.map(r => {
+          const label = db.shippingLabels.find(l => String(l.id) === String(r.labelId));
+          const parts = (r.materials || []).map(x => {
+            const m = db.materials.find(m => String(m.id) === String(x.id));
+            return { name: m?.name || 'Onbekend', qty: x.qty, cost: Number(m?.unitCost || 0) * x.qty, missing: !m || Number(m.qty) < x.qty };
+          });
+          const cost = Number(label?.price || 0) + parts.reduce((n, p) => n + p.cost, 0);
+          return `<div class="panel"><strong>${esc(r.name)}</strong> · vergoeding ${money(r.shipping)} · ${esc(r.destination)} · ${r.qtyMin}–${r.qtyMax} kaarten<p>Label: ${esc(label?.name || 'Geen')} ${money(label?.price || 0)}</p>${parts.map(p => `<p>${p.qty}× ${esc(p.name)}: ${money(p.cost)} ${p.missing ? '🔴 onvoldoende voorraad' : ''}</p>`).join('')}<p><strong>Totale kosten: ${money(cost)} · Resterend: ${money(r.shipping - cost)}</strong></p><button type="button" data-edit-rule="${esc(r.id)}">Bewerken</button> <button type="button" data-rule="${esc(r.id)}">Verwijderen</button></div>`;
+        }).join('') || 'Geen standaarden.';
+      }
+
+      function cancelEdit() {
+        editingRuleId = null;
+        $('ruleForm').reset();
+        $('materialRows').innerHTML = '';
+        $('ruleFormTitle').textContent = 'Nieuwe standaard';
+        $('saveRule').textContent = 'Standaard opslaan';
+        $('cancelEdit').hidden = true;
+      }
+
+      $('addRow').onclick = () => addRow();
+      $('cancelEdit').onclick = cancelEdit;
+
+      $('labelForm').onsubmit = async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const label = { id: crypto.randomUUID(), name: String(f.get('name')).trim(), price: Number(f.get('price')) };
+        db.shippingLabels.push(label);
+        if (await save()) e.target.reset();
+        else db.shippingLabels = db.shippingLabels.filter(item => item !== label);
+      };
+
+      $('ruleForm').onsubmit = async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const min = Number(f.get('qtyMin'));
+        const max = Number(f.get('qtyMax'));
+        const shipping = Number(f.get('shipping'));
+        const ruleMaterials = [...document.querySelectorAll('.materialRow')].map(x => ({
+          id: x.querySelector('.mat').value,
+          qty: Number(x.querySelector('.qty').value)
+        }));
+        if (!String(f.get('name')).trim() || !Number.isFinite(shipping) || shipping < 0 ||
+          !Number.isSafeInteger(min) || !Number.isSafeInteger(max) || max < min ||
+          ruleMaterials.some(x => !x.id || !Number.isSafeInteger(x.qty) || x.qty < 1)) {
+          $('status').textContent = 'Controleer de naam, vergoeding, aantallen en materialen.';
+          return;
+        }
+
+        const rule = {
+          id: editingRuleId || crypto.randomUUID(),
+          name: String(f.get('name')).trim(),
+          shipping,
+          destination: f.get('destination'),
+          qtyMin: min,
+          qtyMax: max,
+          labelId: f.get('labelId'),
+          materials: ruleMaterials
+        };
+        const index = db.packagingRules.findIndex(item => String(item.id) === String(editingRuleId));
+        const previous = index >= 0 ? db.packagingRules[index] : null;
+        if (index >= 0) db.packagingRules[index] = rule;
+        else db.packagingRules.push(rule);
+
+        if (await save()) cancelEdit();
+        else if (index >= 0) db.packagingRules[index] = previous;
+        else db.packagingRules = db.packagingRules.filter(item => item !== rule);
+      };
+
+      document.addEventListener('click', async e => {
+        const labelButton = e.target.closest('[data-label]');
+        const editButton = e.target.closest('[data-edit-rule]');
+        const ruleButton = e.target.closest('[data-rule]');
+        if (labelButton) {
+          const labelId = labelButton.dataset.label;
+          if (db.packagingRules.some(x => String(x.labelId) === String(labelId))) {
+            $('status').textContent = 'Verwijder eerst de standaard die dit label gebruikt.';
+            return;
+          }
+          const previous = db.shippingLabels;
+          db.shippingLabels = db.shippingLabels.filter(x => String(x.id) !== String(labelId));
+          if (!await save()) db.shippingLabels = previous;
+        }
+        if (editButton) {
+          const rule = db.packagingRules.find(x => String(x.id) === String(editButton.dataset.editRule));
+          if (!rule) return;
+          editingRuleId = rule.id;
+          $('ruleForm').elements.name.value = rule.name;
+          $('ruleForm').elements.shipping.value = rule.shipping;
+          $('ruleForm').elements.destination.value = rule.destination || 'all';
+          $('ruleForm').elements.qtyMin.value = rule.qtyMin;
+          $('ruleForm').elements.qtyMax.value = rule.qtyMax;
+          render();
+          $('labelSelect').value = rule.labelId || '';
+          $('materialRows').innerHTML = '';
+          (rule.materials || []).forEach(item => addRow(item.id, item.qty));
+          $('ruleFormTitle').textContent = 'Standaard bewerken';
+          $('saveRule').textContent = 'Wijzigingen opslaan';
+          $('cancelEdit').hidden = false;
+          $('ruleFormTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (ruleButton) {
+          const ruleId = ruleButton.dataset.rule;
+          const previous = db.packagingRules;
+          db.packagingRules = db.packagingRules.filter(x => String(x.id) !== String(ruleId));
+          if (await save()) {
+            if (String(editingRuleId) === String(ruleId)) cancelEdit();
+          } else {
+            db.packagingRules = previous;
+          }
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
