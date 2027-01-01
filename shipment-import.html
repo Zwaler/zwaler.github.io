@@ -23,6 +23,8 @@
     <div class="panel">
       <h2>Controle</h2>
       <div id="preview"></div>
+      <label><input type="checkbox" id="historical"> Historische verkoop (huidige voorraad niet controleren of aanpassen)</label>
+      <label id="historyDateOption" hidden>Verkoopdatum<input type="date" id="historyDate"></label>
       <label id="overwriteOption" hidden><input type="checkbox" id="overwrite"> Voorraad overschrijven (ontbrekende kaarten toch boeken)</label>
       <button id="book" disabled>Bestelling definitief boeken</button>
     </div>
@@ -38,6 +40,7 @@
       for(const key of ['sales','items','collections','materials','shippingLabels','packagingRules','orderExpenses','shipments'])db[key]??=[];
 
       function amount(value){return Number(String(value).replace(',','.'))}
+      function validDate(value){const date=new Date(`${value}T00:00:00Z`);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
       function parse(text){
         const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
         const buyer=text.match(/^Buyer:\s*(.+)$/im)?.[1]?.trim();
@@ -86,7 +89,7 @@
           const label=db.shippingLabels.find(item=>item.id===rule.labelId);
           const rows=(rule.materials||[]).map(item=>{
             const material=db.materials.find(candidate=>String(candidate.id)===String(item.id));
-            return {material,qty:Number(item.qty),cost:Number(material?.unitCost||0)*Number(item.qty)};
+            return {material,id:item.id,qty:Number(item.qty),cost:Number(material?.unitCost||0)*Number(item.qty)};
           });
           packaging={rule,label,rows,total:Number(label?.price||0)+rows.reduce((sum,row)=>sum+row.cost,0)};
           for(const row of rows)if(!row.material||Number(row.material.qty)<row.qty)missingPackaging.push(`Verkoopmateriaal: ${row.material?.name||'Onbekend'} onvoldoende voorraad`);
@@ -97,12 +100,15 @@
       function preview(){
         const currentPlan=planOrder(order);
         plan=currentPlan;
+        const historical=$('historical').checked;
         const known=db.shipments.some(item=>String(item.shipment)===String(order.shipment))||db.sales.some(item=>String(item.shipment)===String(order.shipment));
-        if(!currentPlan.missingCards.length)$('overwrite').checked=false;
-        $('overwriteOption').hidden=currentPlan.missingCards.length===0;
+        if(historical||!currentPlan.missingCards.length)$('overwrite').checked=false;
+        $('historyDateOption').hidden=!historical;
+        $('overwriteOption').hidden=historical||currentPlan.missingCards.length===0;
         $('preview').innerHTML=`<p><strong>Shipment ${esc(order.shipment)}</strong> · ${esc(order.buyer)} · ${esc(order.country)} · ${esc(order.status)}</p>
           <p>Omzet ${money(order.total)} · Commissie ${money(order.commission)} · Verzendvergoeding ${money(order.shipping)}</p>
-          ${currentPlan.allocations.map(item=>`<p style="${item.parts.reduce((sum,part)=>sum+part.qty,0)<item.card.qty?'color:#ff6868':''}">${item.card.qty}× ${esc(item.card.name)} (${esc(item.card.set)}) · ${money(item.card.price)} per stuk${item.locations.length>1?`<br><small>↳ Kaart ligt op meerdere locaties: ${item.locations.map(esc).join(', ')}</small>`:''}<br><small>Afboeken: ${item.parts.map(part=>`${part.qty}× ${esc(part.item.location)} / ${esc(db.collections.find(collection=>collection.id===part.item.collection)?.name||'Onbekend')}`).join(', ')}</small></p>`).join('')}
+          ${historical?`<p>Historische verkoop op ${esc($('historyDate').value)}. De huidige kaart- en materiaalvoorraad wordt niet aangepast.</p>`:''}
+          ${currentPlan.allocations.map(item=>`<p style="${item.parts.reduce((sum,part)=>sum+part.qty,0)<item.card.qty?'color:#ff6868':''}">${item.card.qty}× ${esc(item.card.name)} (${esc(item.card.set)}) · ${money(item.card.price)} per stuk${item.locations.length>1?`<br><small>↳ Kaart ligt op meerdere locaties: ${item.locations.map(esc).join(', ')}</small>`:''}<br><small>${historical?'Koppeling (geen afboeking)':'Afboeken'}: ${item.parts.map(part=>`${part.qty}× ${esc(part.item.location)} / ${esc(db.collections.find(collection=>collection.id===part.item.collection)?.name||'Onbekend')}`).join(', ')}</small></p>`).join('')}
           <hr>
           ${currentPlan.packaging?`<p>Standaard: ${esc(currentPlan.packaging.rule.name)} · Verzendkosten ${money(currentPlan.packaging.label?.price||0)} · materialen ${money(currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0))} · restant vergoeding ${money(order.shipping-currentPlan.packaging.total)}</p>`:'<p>Geen passende verpakkingsstandaard gevonden. Er worden geen materialen afgeboekt.</p>'}
           ${currentPlan.missing.length?`<p style="color:#ff6868">${currentPlan.missing.map(esc).join('<br>')}</p>`:''}
@@ -111,7 +117,10 @@
       }
 
       function updateBookButton(currentPlan=plan,known=db.shipments.some(item=>String(item.shipment)===String(order?.shipment))||db.sales.some(item=>String(item.shipment)===String(order?.shipment))){
-        $('book').disabled=!!(!currentPlan||currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked)||known||!order?.shipment||order.status?.toLowerCase()!=='paid');
+        const historical=$('historical').checked;
+        const invalidDate=historical&&!validDate($('historyDate').value);
+        const missingStock=!historical&&(currentPlan?.missingPackaging.length||(currentPlan?.missingCards.length&&!$('overwrite').checked));
+        $('book').disabled=!!(!currentPlan||missingStock||invalidDate||known||!order?.shipment||order.status?.toLowerCase()!=='paid');
       }
 
       $('analyze').onclick=()=>{
@@ -147,19 +156,29 @@
       };
 
       $('overwrite').onchange=()=>updateBookButton();
+      $('historical').onchange=()=>{
+        if($('historical').checked)$('overwrite').checked=false;
+        if(order)preview();
+      };
+      $('historyDate').onchange=()=>{if(order)preview()};
+      $('historyDate').value=new Date().toISOString().slice(0,10);
 
       $('book').onclick=async()=>{
         if(!order||!plan)return;
+        const historical=$('historical').checked;
+        const date=historical?$('historyDate').value:new Date().toISOString().slice(0,10);
+        if(historical&&!validDate(date))return alert('Kies een geldige verkoopdatum.');
         const overwriteMissing=$('overwrite').checked&&plan.missingCards.length>0;
-        const confirmation=overwriteMissing
+        const confirmation=historical
+          ?`Historische shipment ${order.shipment} boeken op ${date}? De huidige voorraad wordt niet aangepast.`
+          :overwriteMissing
           ?`Shipment ${order.shipment} boeken? Ontbrekende kaarten worden als verkocht geregistreerd zonder voorraad af te boeken.`
           :`Shipment ${order.shipment} boeken en voorraad afboeken?`;
         if(!confirm(confirmation))return;
         const originalDb=db;
         db=structuredClone(db);
         const currentPlan=planOrder(order);
-        if(currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked)){db=originalDb;return alert(currentPlan.missing.join('\n'))}
-        const date=new Date().toISOString().slice(0,10);
+        if(!historical&&(currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked))){db=originalDb;return alert(currentPlan.missing.join('\n'))}
         for(const allocation of currentPlan.allocations){
           const parts=[...allocation.parts];
           const missing=allocation.card.qty-parts.reduce((sum,part)=>sum+part.qty,0);
@@ -169,14 +188,14 @@
             const part=parts[index],last=index===parts.length-1;
             const cents=last?Math.round(allocation.card.qty*allocation.card.price*100)-allocated:Math.round(allocation.card.qty*allocation.card.price*100*part.qty/allocation.card.qty);
             allocated+=cents;
-            if(part.item)part.item.qty-=part.qty;
+            if(part.item&&!historical)part.item.qty-=part.qty;
             db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0});
           }
         }
         db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission});
         if(currentPlan.packaging){
-          for(const row of currentPlan.packaging.rows)row.material.qty-=row.qty;
-          db.orderExpenses.push({id:crypto.randomUUID(),date,shipment:order.shipment,postage:Number(currentPlan.packaging.label?.price||0),materialCost:currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0),materials:currentPlan.packaging.rows.map(row=>({id:row.material.id,qty:row.qty,cost:row.cost}))});
+          if(!historical)for(const row of currentPlan.packaging.rows)row.material.qty-=row.qty;
+          db.orderExpenses.push({id:crypto.randomUUID(),date,shipment:order.shipment,postage:Number(currentPlan.packaging.label?.price||0),materialCost:currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0),materials:currentPlan.packaging.rows.map(row=>({id:row.material?.id||row.id,qty:row.qty,cost:row.cost}))});
         }
         db.shipments.push({shipment:order.shipment,buyer:order.buyer,country:order.country,date,total:order.total});
         try{
