@@ -37,13 +37,13 @@
     </section>
     <section class="panel">
       <h2>Cardmarket-berichten zoeken</h2>
-      <p>Afzender: <strong>noreply@cardmarket.com</strong> (alle onderwerpen)</p>
+      <p>Afzender: <strong>noreply@cardmarket.com</strong> · onderwerp bevat <strong>Shipment ... : Please ship</strong></p>
       <label>Periode <select id="window"><option value="7">Afgelopen 7 dagen</option><option value="30" selected>Afgelopen 30 dagen</option><option value="90">Afgelopen 90 dagen</option><option value="365">Afgelopen jaar</option><option value="custom">Eigen datumbereik</option></select></label>
       <span id="custom" hidden><label>Van <input id="from" type="date"></label><label>Tot en met <input id="to" type="date"></label></span>
       <button id="search">Berichten zoeken</button>
       <p class="muted">Alle pagina's in de gekozen periode worden opgehaald; bij zeer veel berichten kan dit even duren.</p>
       <p id="status" role="status"></p>
-      <p><span id="selectionCount">0 berichten geselecteerd</span> <button id="batchHandoff" disabled>Geselecteerde berichten importeren</button></p>
+      <p><span id="selectionCount">0 berichten geselecteerd</span> <button id="selectAll" disabled>Alles selecteren</button> <button id="batchHandoff" disabled>Geselecteerde berichten importeren</button></p>
       <div id="results"></div>
     </section>
     <section class="panel">
@@ -105,7 +105,7 @@
           if(start>=end)throw Error('Ongeldig datumbereik.');
         }else{start=new Date();start.setDate(start.getDate()-Number(mode))}
         const stamp=d=>Math.floor(d.getTime()/1000);
-        return `from:noreply@cardmarket.com after:${stamp(start)} before:${stamp(end)}`;
+        return `from:noreply@cardmarket.com subject:Shipment subject:"Please ship" after:${stamp(start)} before:${stamp(end)}`;
       }
       async function api(path){
         if(!token||Date.now()>expires-30000)throw Error('Gmail-sessie verlopen. Klik op Verbinden om opnieuw toegang te krijgen.');
@@ -173,7 +173,15 @@
         const count=selectedEmails.size;
         $('selectionCount').textContent=count+' bericht'+(count===1?'':'en')+' geselecteerd';
         $('batchHandoff').disabled=count===0;
+        const checkboxes=[...$('results').querySelectorAll('input[type="checkbox"]')];
+        $('selectAll').disabled=checkboxes.length===0;
+        $('selectAll').textContent=checkboxes.length>0&&checkboxes.every(check=>check.checked)?'Alles deselecteren':'Alles selecteren';
       }
+      $('selectAll').onclick=()=>{
+        const checkboxes=[...$('results').querySelectorAll('input[type="checkbox"]')];
+        const select=checkboxes.some(check=>!check.checked);
+        checkboxes.forEach(check=>{check.checked=select;check.dispatchEvent(new Event('change'))});
+      };
       $('handoff').onclick=()=>handoff([currentText],true);
       $('batchHandoff').onclick=()=>handoff([...selectedEmails.values()].map(item=>item.text),true);
       $('manualHandoff').onclick=()=>handoff([$('manualEmail').value],false);

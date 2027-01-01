@@ -23,6 +23,7 @@
     <div class="panel">
       <h2>Controle</h2>
       <div id="preview"></div>
+      <label id="overwriteOption" hidden><input type="checkbox" id="overwrite"> Voorraad overschrijven (ontbrekende kaarten toch boeken)</label>
       <button id="book" disabled>Bestelling definitief boeken</button>
     </div>
     <p id="status" role="status"></p>
@@ -57,7 +58,7 @@
       }
 
       function planOrder(value){
-        const allocations=[],missing=[];
+        const allocations=[],missingCards=[],missingPackaging=[];
         for(const card of value.cards){
           const normalize=s=>String(s||'').trim().toLowerCase();
           const eligible=db.items
@@ -71,7 +72,7 @@
             parts.push({item,qty:taken});
             remaining-=taken;
           }
-          if(remaining)missing.push(`${card.name}: ${remaining} ontbreekt`);
+          if(remaining)missingCards.push(`${card.name}: ${remaining} ontbreekt`);
           allocations.push({card,parts,locations:[...new Set(eligible.map(item=>item.location))]});
         }
         const cents=n=>Math.round(Number(n||0)*100),isDomestic=['netherlands','nederland'].includes(value.country.toLowerCase());
@@ -88,15 +89,17 @@
             return {material,qty:Number(item.qty),cost:Number(material?.unitCost||0)*Number(item.qty)};
           });
           packaging={rule,label,rows,total:Number(label?.price||0)+rows.reduce((sum,row)=>sum+row.cost,0)};
-          for(const row of rows)if(!row.material||Number(row.material.qty)<row.qty)missing.push(`Verkoopmateriaal: ${row.material?.name||'Onbekend'} onvoldoende voorraad`);
+          for(const row of rows)if(!row.material||Number(row.material.qty)<row.qty)missingPackaging.push(`Verkoopmateriaal: ${row.material?.name||'Onbekend'} onvoldoende voorraad`);
         }
-        return {allocations,missing,packaging};
+        return {allocations,missingCards,missingPackaging,missing:[...missingCards,...missingPackaging],packaging};
       }
 
       function preview(){
         const currentPlan=planOrder(order);
         plan=currentPlan;
         const known=db.shipments.some(item=>String(item.shipment)===String(order.shipment))||db.sales.some(item=>String(item.shipment)===String(order.shipment));
+        if(!currentPlan.missingCards.length)$('overwrite').checked=false;
+        $('overwriteOption').hidden=currentPlan.missingCards.length===0;
         $('preview').innerHTML=`<p><strong>Shipment ${esc(order.shipment)}</strong> · ${esc(order.buyer)} · ${esc(order.country)} · ${esc(order.status)}</p>
           <p>Omzet ${money(order.total)} · Commissie ${money(order.commission)} · Verzendvergoeding ${money(order.shipping)}</p>
           ${currentPlan.allocations.map(item=>`<p style="${item.parts.reduce((sum,part)=>sum+part.qty,0)<item.card.qty?'color:#ff6868':''}">${item.card.qty}× ${esc(item.card.name)} (${esc(item.card.set)}) · ${money(item.card.price)} per stuk${item.locations.length>1?`<br><small>↳ Kaart ligt op meerdere locaties: ${item.locations.map(esc).join(', ')}</small>`:''}<br><small>Afboeken: ${item.parts.map(part=>`${part.qty}× ${esc(part.item.location)} / ${esc(db.collections.find(collection=>collection.id===part.item.collection)?.name||'Onbekend')}`).join(', ')}</small></p>`).join('')}
@@ -104,11 +107,15 @@
           ${currentPlan.packaging?`<p>Standaard: ${esc(currentPlan.packaging.rule.name)} · Verzendkosten ${money(currentPlan.packaging.label?.price||0)} · materialen ${money(currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0))} · restant vergoeding ${money(order.shipping-currentPlan.packaging.total)}</p>`:'<p>Geen passende verpakkingsstandaard gevonden. Er worden geen materialen afgeboekt.</p>'}
           ${currentPlan.missing.length?`<p style="color:#ff6868">${currentPlan.missing.map(esc).join('<br>')}</p>`:''}
           ${known?'<p style="color:#ff6868">Shipment al geïmporteerd!</p>':''}`;
-        $('book').disabled=!!(currentPlan.missing.length||known||!order.shipment||order.status?.toLowerCase()!=='paid');
+        updateBookButton(currentPlan,known);
+      }
+
+      function updateBookButton(currentPlan=plan,known=db.shipments.some(item=>String(item.shipment)===String(order?.shipment))||db.sales.some(item=>String(item.shipment)===String(order?.shipment))){
+        $('book').disabled=!!(!currentPlan||currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked)||known||!order?.shipment||order.status?.toLowerCase()!=='paid');
       }
 
       $('analyze').onclick=()=>{
-        order=null;plan=null;$('book').disabled=true;$('preview').replaceChildren();
+        order=null;plan=null;$('overwrite').checked=false;$('overwriteOption').hidden=true;$('book').disabled=true;$('preview').replaceChildren();
         order=parse($('raw').value);
         if(!order.shipment||!order.cards.length){
           $('status').textContent='Shipment of kaarten niet herkend. Controleer de e-mailtekst.';
@@ -139,22 +146,31 @@
         finishOrAdvance('E-mail overgeslagen.');
       };
 
+      $('overwrite').onchange=()=>updateBookButton();
+
       $('book').onclick=async()=>{
         if(!order||!plan)return;
-        if(!confirm(`Shipment ${order.shipment} boeken en voorraad afboeken?`))return;
+        const overwriteMissing=$('overwrite').checked&&plan.missingCards.length>0;
+        const confirmation=overwriteMissing
+          ?`Shipment ${order.shipment} boeken? Ontbrekende kaarten worden als verkocht geregistreerd zonder voorraad af te boeken.`
+          :`Shipment ${order.shipment} boeken en voorraad afboeken?`;
+        if(!confirm(confirmation))return;
         const originalDb=db;
         db=structuredClone(db);
         const currentPlan=planOrder(order);
-        if(currentPlan.missing.length){db=originalDb;return alert(currentPlan.missing.join('\n'))}
+        if(currentPlan.missingPackaging.length||(currentPlan.missingCards.length&&!$('overwrite').checked)){db=originalDb;return alert(currentPlan.missing.join('\n'))}
         const date=new Date().toISOString().slice(0,10);
         for(const allocation of currentPlan.allocations){
+          const parts=[...allocation.parts];
+          const missing=allocation.card.qty-parts.reduce((sum,part)=>sum+part.qty,0);
+          if(missing)parts.push({item:null,qty:missing});
           let allocated=0;
-          for(let index=0;index<allocation.parts.length;index++){
-            const part=allocation.parts[index],last=index===allocation.parts.length-1;
+          for(let index=0;index<parts.length;index++){
+            const part=parts[index],last=index===parts.length-1;
             const cents=last?Math.round(allocation.card.qty*allocation.card.price*100)-allocated:Math.round(allocation.card.qty*allocation.card.price*100*part.qty/allocation.card.qty);
             allocated+=cents;
-            part.item.qty-=part.qty;
-            db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item.name,set:part.item.set,location:part.item.location,collection:part.item.collection,itemId:part.item.id,qty:part.qty,revenue:cents/100,fees:0});
+            if(part.item)part.item.qty-=part.qty;
+            db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0});
           }
         }
         db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission});
