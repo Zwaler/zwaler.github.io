@@ -72,7 +72,9 @@
         return `<p><strong>${escapeHtml(collection.name)}</strong> · Inkoop ${money(purchaseCost)} · Netto resultaat ${money(netResult)} · Terugverdiend ${recovery}</p>`;
       }).join('') || 'Geen collecties';
 
-      if (summary.innerHTML !== html) summary.innerHTML = html;
+      const normalized = document.createElement('div');
+      normalized.innerHTML = html;
+      if (summary.innerHTML !== normalized.innerHTML) summary.innerHTML = html;
     }
 
     new MutationObserver(render).observe(summary, {childList: true});
