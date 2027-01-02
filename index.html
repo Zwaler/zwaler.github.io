@@ -143,6 +143,14 @@
         </label>
         <p class="note">Uitgeschakeld: nieuwe imports worden als gewone verkopen verwerkt en vragen niet of ze historisch zijn. Bij annuleren van oudere verkopen zonder historische markering wordt de voorraad teruggezet zonder extra vraag. Bestaande als historisch gemarkeerde verkopen blijven ongewijzigd.</p>
         <p id="settingsStatus" role="status"></p>
+        <h3>Opslaglocatie-prefixen</h3>
+        <p class="note">Deze prefixen worden automatisch vóór de code gezet bij het aanmaken van een opslaglocatie. Bij imports gebruik je de volledige locatiecode.</p>
+        <form id="locationPrefixForm">
+          <label>Magic: The Gathering<input id="magicLocationPrefix" maxlength="20" placeholder="M-"></label>
+          <label>Pokémon<input id="pokemonLocationPrefix" maxlength="20" placeholder="P-"></label>
+          <button type="submit">Prefixen opslaan</button>
+        </form>
+        <p id="locationPrefixStatus" role="status"></p>
       </div>
     </section>
     <table hidden><tbody id="collectionsTable"></tbody><tbody id="salesTable"></tbody></table>
