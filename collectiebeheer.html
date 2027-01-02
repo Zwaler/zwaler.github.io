@@ -18,11 +18,12 @@
   <main>
     <div class="panel">
       <p class="note">Samenvoegen verplaatst voorraad en verkooptoewijzingen naar de doelcollectie en telt de inkoopprijzen op. Verwijderen verwijdert ook alle voorraadkaarten uit die collectie. Historische verkopen worden automatisch aan de eenmalige historische collectie gekoppeld.</p>
+      <p class="note">Een bulkcollectie is een administratieve markering: netto-opbrengsten van bulkverkopen worden hieraan toegewezen om de inkoopprijs terug te verdienen. De kaarten blijven gewone voorraad.</p>
       <button type="button" id="createHistoricalCollection">Historische collectie aanmaken</button>
       <div class="scroll">
         <table>
           <thead>
-            <tr><th>Collectie</th><th>Voorraadregels</th><th>Inkoopprijs</th><th>Bulk</th><th>Acties</th></tr>
+            <tr><th>Collectie</th><th>Inkoopprijs</th><th>Bulkcollectie</th><th>Acties</th></tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
@@ -53,12 +54,10 @@
             .filter(other => String(other.id) !== String(collection.id) && !other.isHistorical)
             .map(other => `<option value="${esc(other.id)}">${esc(other.name)}</option>`)
             .join('');
-          const itemCount = db.items.filter(item => String(item.collection) === String(collection.id)).length;
           return `<tr>
             <td>${collection.isHistorical
               ? `<input type="text" data-historical-name value="${esc(collection.name)}" aria-label="Naam historische collectie">`
               : esc(collection.name)}</td>
-            <td>${itemCount}</td>
             <td>${collection.isHistorical
               ? `<input type="number" min="0" step="0.01" data-historical-cost value="${Number(collection.cost) || 0}" aria-label="Inkoopprijs historische collectie">`
               : new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
@@ -76,7 +75,7 @@
               ${collection.isHistorical ? '<small>Historische collectie (samenvoegen en verwijderen uitgeschakeld)</small>' : ''}
             </td>
           </tr>`;
-        }).join('') || '<tr><td colspan="5">Er zijn nog geen collecties.</td></tr>';
+        }).join('') || '<tr><td colspan="4">Er zijn nog geen collecties.</td></tr>';
       }
 
       async function save() {

@@ -17,6 +17,7 @@
   <script src="gmail-nav.js" defer></script>
   <script src="auth-guard.js" defer></script>
   <script src="account-cancel.js" defer></script>
+  <script src="settings.js" defer></script>
 </head>
 <body>
   <header>
@@ -55,7 +56,10 @@
       </div>
       <div class="nav-dropdown">
         <button>Overig ▾</button>
-        <div class="nav-submenu"><button data-tab="gegevens">Back-ups</button></div>
+        <div class="nav-submenu">
+          <button data-tab="gegevens">Back-ups</button>
+          <button data-tab="instellingen">Instellingen</button>
+        </div>
       </div>
     </nav>
 
@@ -127,6 +131,18 @@
         <h2>Back-ups</h2>
         <button id="backup">JSON-back-up downloaden</button>
         <label>Back-up herstellen<input type="file" id="restore" accept=".json"></label>
+      </div>
+    </section>
+    <section data-page id="instellingen">
+      <div class="panel">
+        <h2>Instellingen</h2>
+        <h3>Historische verkopen</h3>
+        <label>
+          <input type="checkbox" id="historicalSalesEnabled">
+          Historische verkoopopties en prompts inschakelen
+        </label>
+        <p class="note">Uitgeschakeld: nieuwe imports worden als gewone verkopen verwerkt en vragen niet of ze historisch zijn. Bij annuleren van oudere verkopen zonder historische markering wordt de voorraad teruggezet zonder extra vraag. Bestaande als historisch gemarkeerde verkopen blijven ongewijzigd.</p>
+        <p id="settingsStatus" role="status"></p>
       </div>
     </section>
     <table hidden><tbody id="collectionsTable"></tbody><tbody id="salesTable"></tbody></table>

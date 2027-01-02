@@ -22,7 +22,7 @@
       <div class="scroll">
         <table>
           <thead>
-            <tr><th>Collectie</th><th>Voorraadregels</th><th>Aantal kaarten</th><th>Inkoopprijs</th><th>Type</th></tr>
+            <tr><th>Collectie</th><th>Aantal kaarten</th><th>Inkoopprijs</th><th>Type</th></tr>
           </thead>
           <tbody id="collectionOverview"></tbody>
         </table>
@@ -52,12 +52,11 @@
         const cardCount = collectionItems.reduce((total, item) => total + (Number(item.qty) || 0), 0);
         return `<tr>
           <td>${escapeHtml(collection.name)}</td>
-          <td>${collectionItems.length}</td>
           <td>${cardCount}</td>
           <td>${money(collection.cost)}</td>
-          <td>${collection.isHistorical ? 'Historisch' : collection.isBulk ? 'Bulk' : 'Normaal'}</td>
+          <td>${collection.isHistorical ? 'Historisch' : collection.isBulk ? 'Bulkcollectie' : 'Normaal'}</td>
         </tr>`;
-      }).join('') || '<tr><td colspan="5">Er zijn nog geen collecties.</td></tr>';
+      }).join('') || '<tr><td colspan="4">Er zijn nog geen collecties.</td></tr>';
     })().catch(error => {
       document.getElementById('status').textContent = `Collecties laden mislukt: ${error.message}`;
     });

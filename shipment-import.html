@@ -17,7 +17,7 @@
       <h2>E-mail analyseren</h2>
       <p id="batchStatus" role="status"></p>
       <label><input type="checkbox" id="issuesOnly"> Alleen bestellingen met fouten en/of zonder passende verpakkingsstandaard handmatig controleren</label>
-      <p class="muted">Probleemloze bestellingen worden klaargezet voor automatisch boeken. Je bevestigt eerst of ze historisch zijn; anders worden ze als gewone bestelling geboekt. Bestellingen met problemen blijven klaarstaan voor controle.</p>
+      <p class="muted" id="historicalHelp">Probleemloze bestellingen worden klaargezet voor automatisch boeken. Je bevestigt eerst of ze historisch zijn; anders worden ze als gewone bestelling geboekt. Bestellingen met problemen blijven klaarstaan voor controle.</p>
       <textarea id="raw" rows="15" placeholder="Plak hier de volledige shipmentmail"></textarea>
       <label><input type="checkbox" id="smart" checked> Smart Location: alfabetische locaties, FIFO per collectie</label>
       <button id="analyze">E-mail analyseren</button>
@@ -26,7 +26,7 @@
     <div class="panel">
       <h2>Controle</h2>
       <div id="preview"></div>
-      <label><input type="checkbox" id="historical"> Hele bestelling historisch (huidige voorraad niet controleren of aanpassen)</label>
+      <label id="historicalOption"><input type="checkbox" id="historical"> Hele bestelling historisch (huidige voorraad niet controleren of aanpassen)</label>
       <label id="historyDateOption" hidden>Verkoopdatum<input type="date" id="historyDate"></label>
       <label id="overwriteOption" hidden><input type="checkbox" id="overwrite"> Voorraad overschrijven (ontbrekende kaarten toch boeken)</label>
       <button id="book" disabled>Bestelling definitief boeken</button>
@@ -40,7 +40,12 @@
       const money=n=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(n);
       const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       let db=TCG.load(),order=null,plan=null,pendingEmails=[],pendingIndex=0,savedCount=0,skippedCount=0,autoBooking=false;
+      const historicalSalesEnabled=db.settings?.historicalSalesEnabled!==false;
       for(const key of ['sales','items','collections','materials','shippingLabels','packagingRules','orderExpenses','shipments'])db[key]??=[];
+      if(!historicalSalesEnabled){
+        $('historicalOption').hidden=true;
+        $('historicalHelp').textContent='Historische verkoopverwerking staat uit. Nieuwe imports worden als gewone verkopen geboekt. Bestellingen met problemen blijven klaarstaan voor controle.';
+      }
 
       function amount(value){return Number(String(value).replace(',','.'))}
       function validDate(value){const date=new Date(`${value}T00:00:00Z`);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
@@ -126,7 +131,7 @@
           <p>Land van bestelling: ${esc(order.country||'niet herkend')}</p>
           <p>Omzet ${money(order.total)} · Commissie ${money(order.commission)} · Verzendvergoeding ${money(order.shipping)}</p>
           ${historical?`<p>Historische verkoop op ${esc(displayDate($('historyDate').value))}. Aangevinkte kaarten worden niet van de huidige voorraad afgeboekt${allHistorical?' en verpakkingsmateriaal wordt niet aangepast':''}.</p>`:''}
-          ${currentPlan.allocations.map((item,index)=>`<p style="${item.parts.reduce((sum,part)=>sum+part.qty,0)<item.card.qty&&!item.card.historical?'color:#ff6868':''}"><label><input type="checkbox" data-historical-card="${index}" ${item.card.historical?'checked':''}> Historische verkoop</label><br>${item.card.qty}× ${esc(item.card.name)} (${esc(item.card.set)}) · ${money(item.card.price)} per stuk${item.locations.length>1?`<br><small>↳ Kaart ligt op meerdere locaties: ${item.locations.map(esc).join(', ')}</small>`:''}<br><small>${item.card.historical?'Koppeling (geen afboeking)':'Afboeken'}: ${item.parts.map(part=>`${part.qty}× ${esc(part.item.location)} / ${esc(db.collections.find(collection=>collection.id===part.item.collection)?.name||'Onbekend')}`).join(', ')}</small></p>`).join('')}
+          ${currentPlan.allocations.map((item,index)=>`<p style="${item.parts.reduce((sum,part)=>sum+part.qty,0)<item.card.qty&&!item.card.historical?'color:#ff6868':''}">${historicalSalesEnabled?`<label><input type="checkbox" data-historical-card="${index}" ${item.card.historical?'checked':''}> Historische verkoop</label><br>`:''}${item.card.qty}× ${esc(item.card.name)} (${esc(item.card.set)}) · ${money(item.card.price)} per stuk${item.locations.length>1?`<br><small>↳ Kaart ligt op meerdere locaties: ${item.locations.map(esc).join(', ')}</small>`:''}<br><small>${item.card.historical?'Koppeling (geen afboeking)':'Afboeken'}: ${item.parts.map(part=>`${part.qty}× ${esc(part.item.location)} / ${esc(db.collections.find(collection=>collection.id===part.item.collection)?.name||'Onbekend')}`).join(', ')}</small></p>`).join('')}
           <hr>
           ${currentPlan.packaging?`<p>Standaard: ${esc(currentPlan.packaging.rule.name)} · Verzendkosten ${money(currentPlan.packaging.label?.price||0)} · materialen ${money(currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0))} · restant vergoeding ${money(order.shipping-currentPlan.packaging.total)}</p>`:'<p>Geen passende verpakkingsstandaard gevonden. Er worden geen materialen afgeboekt.</p>'}
           ${currentPlan.missing.length?`<p style="color:#ff6868">${currentPlan.missing.map(esc).join('<br>')}</p>`:''}
@@ -148,7 +153,9 @@
 
       function batchReviewReasons(){
         if(!order)return ['Bestelling niet geanalyseerd'];
-        const historicalOrder={...order,cards:order.cards.map(card=>({...card,historical:true}))};
+        const historicalOrder=historicalSalesEnabled
+          ?{...order,cards:order.cards.map(card=>({...card,historical:true}))}
+          :order;
         const currentPlan=planOrder(historicalOrder),reasons=[];
         if(!order.shipment)reasons.push('Shipmentnummer ontbreekt');
         if(order.status?.toLowerCase()!=='paid')reasons.push('Bestelling niet als betaald herkend');
@@ -167,7 +174,7 @@
           return;
         }
         autoBooking=true;
-        const isHistorical=confirm(`Is shipment ${order.shipment} echt een historische bestelling?\n\nKies OK voor historisch boeken zonder voorraad aan te passen. Kies Annuleren om het als gewone bestelling te boeken en de voorraad bij te werken.`);
+        const isHistorical=historicalSalesEnabled&&confirm(`Is shipment ${order.shipment} echt een historische bestelling?\n\nKies OK voor historisch boeken zonder voorraad aan te passen. Kies Annuleren om het als gewone bestelling te boeken en de voorraad bij te werken.`);
         order.cards.forEach(card=>card.historical=isHistorical);
         preview();
         $('batchStatus').textContent=`Bericht ${pendingIndex+1} van ${pendingEmails.length} wordt als ${isHistorical?'historische':'gewone'} bestelling geboekt.`;
