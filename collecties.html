@@ -55,13 +55,19 @@
             .join('');
           const itemCount = db.items.filter(item => String(item.collection) === String(collection.id)).length;
           return `<tr>
-            <td>${esc(collection.name)}</td>
+            <td>${collection.isHistorical
+              ? `<input type="text" data-historical-name value="${esc(collection.name)}" aria-label="Naam historische collectie">`
+              : esc(collection.name)}</td>
             <td>${itemCount}</td>
-            <td>${new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
+            <td>${collection.isHistorical
+              ? `<input type="number" min="0" step="0.01" data-historical-cost value="${Number(collection.cost) || 0}" aria-label="Inkoopprijs historische collectie">`
+              : new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
             <td>${collection.isBulk ? 'Ja' : 'Nee'}</td>
             <td>
-              <button type="button" data-rename="${esc(collection.id)}">Naam wijzigen</button>
-              <button type="button" data-cost="${esc(collection.id)}">Inkoopprijs</button>
+              ${collection.isHistorical
+                ? `<button type="button" data-save-historical="${esc(collection.id)}">Wijzigingen opslaan</button>`
+                : `<button type="button" data-rename="${esc(collection.id)}">Naam wijzigen</button>
+                   <button type="button" data-cost="${esc(collection.id)}">Inkoopprijs</button>`}
               <select aria-label="Doelcollectie voor ${esc(collection.name)}" data-target="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>
                 <option value="">Samenvoegen met…</option>${options}
               </select>
@@ -98,9 +104,32 @@
         const button = e.target.closest('button');
         if (!button) return;
         const collection = db.collections.find(c => String(c.id) === String(
-          button.dataset.rename || button.dataset.cost || button.dataset.merge || button.dataset.delete
+          button.dataset.rename || button.dataset.cost || button.dataset.saveHistorical || button.dataset.merge || button.dataset.delete
         ));
         if (!collection) return;
+
+        if (button.dataset.saveHistorical) {
+          const row = button.closest('tr');
+          const name = row.querySelector('[data-historical-name]').value.trim();
+          const rawCost = row.querySelector('[data-historical-cost]').value;
+          const cost = Number(rawCost);
+          if (!name) {
+            $('status').textContent = 'De collectienaam mag niet leeg zijn.';
+            return;
+          }
+          if (db.collections.some(c => c !== collection && c.name.trim().toLowerCase() === name.toLowerCase())) {
+            $('status').textContent = 'Er bestaat al een collectie met deze naam.';
+            return;
+          }
+          if (!rawCost.trim() || !Number.isFinite(cost) || cost < 0) {
+            $('status').textContent = 'Vul een geldige inkoopprijs in.';
+            return;
+          }
+          collection.name = name;
+          collection.cost = cost;
+          await save();
+          return;
+        }
 
         if (button.dataset.rename) {
           const name = prompt('Nieuwe collectienaam', collection.name);
