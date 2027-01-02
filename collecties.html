@@ -60,14 +60,14 @@
             <td>${new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
             <td>${collection.isBulk ? 'Ja' : 'Nee'}</td>
             <td>
-              <button type="button" data-rename="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Naam wijzigen</button>
-              <button type="button" data-cost="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Inkoopprijs</button>
+              <button type="button" data-rename="${esc(collection.id)}">Naam wijzigen</button>
+              <button type="button" data-cost="${esc(collection.id)}">Inkoopprijs</button>
               <select aria-label="Doelcollectie voor ${esc(collection.name)}" data-target="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>
                 <option value="">Samenvoegen met…</option>${options}
               </select>
               <button type="button" data-merge="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>Samenvoegen</button>
               <button type="button" data-delete="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Verwijderen</button>
-              ${collection.isHistorical ? '<small>Beheerde collectie voor historische verkopen</small>' : ''}
+              ${collection.isHistorical ? '<small>Historische collectie (samenvoegen en verwijderen uitgeschakeld)</small>' : ''}
             </td>
           </tr>`;
         }).join('') || '<tr><td colspan="5">Er zijn nog geen collecties.</td></tr>';
