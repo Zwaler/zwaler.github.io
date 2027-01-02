@@ -33,6 +33,7 @@
 
       const from = $('salesDateFrom').value;
       const to = $('salesDateTo').value;
+      const game = $('salesGameFilter').value;
       if (from && to && from > to) {
         $('salesTable').replaceChildren();
         $('salesPagination').replaceChildren();
@@ -40,7 +41,10 @@
         return;
       }
       const filtered = [...buckets.values()].filter(bucket =>
-        (!from || bucket.date >= from) && (!to || bucket.date <= to)
+        (!from || bucket.date >= from) &&
+        (!to || bucket.date <= to) &&
+        (!game || bucket.rows.some(sale => !sale.shippingLine &&
+          (game === '__uncategorized' ? !sale.gameCategory : sale.gameCategory === game)))
       );
       $('status').textContent = '';
       const [sortField, sortDirection] = $('salesSort').value.split('-');
@@ -93,15 +97,57 @@
         : `<span>${filtered.length} shipments${pageCount === 1 ? ' · Pagina 1 van 1' : ''}</span>`;
     }
 
-    for (const id of ['salesDateFrom', 'salesDateTo', 'salesSort']) {
+    function updateGameFilterOptions() {
+      const select = $('salesGameFilter');
+      const selected = select.value;
+      const sales = TCG.load().sales || [];
+      const categories = new Set(sales
+        .filter(sale => !sale.shippingLine)
+        .map(sale => sale.gameCategory)
+        .filter(Boolean));
+      const names = {pokemon: 'Pokémon', magic: 'Magic: The Gathering'};
+      select.innerHTML = '<option value="">Alle spellen</option>' +
+        [...categories].sort((a, b) => a.localeCompare(b, 'nl')).map(value =>
+          `<option value="${escapeHtml(value)}">${escapeHtml(names[value] || value)}</option>`
+        ).join('') +
+        (sales.some(sale => !sale.shippingLine && !sale.gameCategory)
+          ? '<option value="__uncategorized">Niet ingedeeld</option>'
+          : '');
+      select.value = [...categories].includes(selected) || selected === '__uncategorized' ? selected : '';
+    }
+
+    function refresh() {
+      updateGameFilterOptions();
+      render();
+    }
+
+    function updateFilterToggle() {
+      const activeFilters = Number(Boolean($('salesDateFrom').value)) +
+        Number(Boolean($('salesDateTo').value)) +
+        Number(Boolean($('salesGameFilter').value));
+      const filtersOpen = !$('salesFilters').hidden;
+      $('toggleSalesFilters').setAttribute('aria-expanded', String(filtersOpen));
+      $('toggleSalesFilters').textContent =
+        `${filtersOpen ? 'Filters verbergen' : 'Filters tonen'}${activeFilters ? ` (${activeFilters})` : ''}`;
+    }
+
+    $('toggleSalesFilters').addEventListener('click', () => {
+      const filters = $('salesFilters');
+      filters.hidden = !filters.hidden;
+      updateFilterToggle();
+    });
+    for (const id of ['salesDateFrom', 'salesDateTo', 'salesGameFilter', 'salesSort']) {
       $(id).addEventListener('change', () => {
+        updateFilterToggle();
         currentPage = 1;
         render();
       });
     }
-    $('clearSalesDates').addEventListener('click', () => {
+    $('clearSalesFilters').addEventListener('click', () => {
       $('salesDateFrom').value = '';
       $('salesDateTo').value = '';
+      $('salesGameFilter').value = '';
+      updateFilterToggle();
       currentPage = 1;
       render();
     });
@@ -110,6 +156,7 @@
       if (!button || button.disabled) return;
       currentPage = Number(button.dataset.page);
       render();
+      updateFilterToggle();
     });
 
     $('salesTable').addEventListener('click', async event => {
@@ -135,14 +182,16 @@
       });
       try {
         await TCG.save(data);
-        render();
+        refresh();
+        updateFilterToggle();
         $('status').textContent = 'Refund opgeslagen.';
       } catch (error) {
         $('status').textContent = `Opslaan mislukt: ${error.message}`;
       }
     });
 
-    render();
+    refresh();
+    updateFilterToggle();
   }
 
   init();

@@ -19,12 +19,20 @@
   </header>
   <main>
     <div class="panel">
-      <fieldset>
-        <legend>Filter op datum</legend>
-        <label>Van <input id="salesDateFrom" type="date"></label>
-        <label>Tot en met <input id="salesDateTo" type="date"></label>
-        <button id="clearSalesDates" type="button">Datums wissen</button>
-      </fieldset>
+      <button id="toggleSalesFilters" type="button" aria-expanded="false" aria-controls="salesFilters">Filters tonen</button>
+      <div id="salesFilters" hidden>
+        <fieldset>
+          <legend>Filter</legend>
+          <label>Van <input id="salesDateFrom" type="date"></label>
+          <label>Tot en met <input id="salesDateTo" type="date"></label>
+          <label>Spel
+            <select id="salesGameFilter">
+              <option value="">Alle spellen</option>
+            </select>
+          </label>
+          <button id="clearSalesFilters" type="button">Filters wissen</button>
+        </fieldset>
+      </div>
       <label>Sorteren op
         <select id="salesSort">
           <option value="date-desc">Datum (nieuwste eerst)</option>
