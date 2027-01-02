@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="supabase-config.js"></script>
   <script src="cloud.js"></script>
+  <script src="historical-collection.js"></script>
 </head>
 <body>
   <header><h1>📧 Cardmarket Import</h1><a href="./">← Dashboard</a></header>
@@ -235,6 +236,9 @@
           if(automatic)$('batchStatus').textContent=`Bericht ${pendingIndex+1} vraagt om handmatige controle: ${currentPlan.missing.join('; ')}`;
           return alert(currentPlan.missing.join('\n'));
         }
+        const historicalCollectionId=historical
+          ?window.ensureHistoricalCollection(db).collection.id
+          :null;
         for(const allocation of currentPlan.allocations){
           const parts=[...allocation.parts];
           const missing=allocation.card.qty-parts.reduce((sum,part)=>sum+part.qty,0);
@@ -246,10 +250,10 @@
             allocated+=cents;
             const isHistorical=allocation.card.historical===true;
             if(part.item&&!isHistorical)part.item.qty-=part.qty;
-            db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0,historical:isHistorical});
+            db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:part.item?.name||allocation.card.name,set:part.item?.set||allocation.card.set,location:part.item?.location||'Niet op voorraad',collection:isHistorical?historicalCollectionId:part.item?.collection||null,itemId:part.item?.id||null,qty:part.qty,revenue:cents/100,fees:0,historical:isHistorical});
           }
         }
-        db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission,historical:allHistorical});
+        db.sales.push({id:crypto.randomUUID(),date,shipment:order.shipment,name:'Verzendvergoeding',collection:allHistorical?historicalCollectionId:null,shippingLine:true,qty:1,revenue:order.shipping,fees:order.commission,commission:order.commission,historical:allHistorical});
         if(currentPlan.packaging){
           if(!allHistorical)for(const row of currentPlan.packaging.rows)row.material.qty-=row.qty;
           db.orderExpenses.push({id:crypto.randomUUID(),date,shipment:order.shipment,postage:Number(currentPlan.packaging.label?.price||0),materialCost:currentPlan.packaging.total-Number(currentPlan.packaging.label?.price||0),materials:currentPlan.packaging.rows.map(row=>({id:row.material?.id||row.id,qty:row.qty,cost:row.cost}))});

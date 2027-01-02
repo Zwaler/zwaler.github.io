@@ -38,12 +38,14 @@
       const summary = row.querySelector('summary');
       if (summary) {
         const count = cardSales.reduce((total, sale) => total + Number(sale.qty || 0), 0);
-        summary.textContent = `Shipment ${shipment} · ${count} kaarten · Land: ${order?.country || 'niet herkend'}`;
+        const text = `Shipment ${shipment} · ${count} kaarten · Land: ${order?.country || 'niet herkend'}`;
+        if (summary.textContent !== text) summary.textContent = text;
       }
       const dateCell = row.cells[0];
       if (dateCell) {
         dateCell.dataset.isoDate ??= dateCell.textContent.trim();
-        dateCell.textContent = displayDate(dateCell.dataset.isoDate);
+        const text = displayDate(dateCell.dataset.isoDate);
+        if (dateCell.textContent !== text) dateCell.textContent = text;
       }
       const details = row.querySelector('details');
       let customer = details?.querySelector('[data-shipment-customer]');
@@ -53,8 +55,9 @@
           customer.dataset.shipmentCustomer = '';
           details.append(customer);
         }
-        customer.textContent = [order.buyer && `Koper: ${order.buyer}`, order.country && `Land: ${order.country}`]
+        const text = [order.buyer && `Koper: ${order.buyer}`, order.country && `Land: ${order.country}`]
           .filter(Boolean).join(' · ');
+        if (customer.textContent !== text) customer.textContent = text;
       } else customer?.remove();
 
       let categoryCell = row.querySelector('[data-game-category-summary]');
@@ -66,9 +69,10 @@
       const categories = [...new Set(cardSales.map(sale => sale.gameCategory).filter(Boolean))];
       let select = categoryCell.querySelector('[data-game-category-order]');
       if (!toggle.checked) {
-        categoryCell.textContent = categories.length > 1
+        const text = categories.length > 1
           ? 'Meerdere categorieën'
           : categoryNames[categories[0]] || 'Niet ingedeeld';
+        if (categoryCell.textContent !== text) categoryCell.textContent = text;
         return;
       }
       if (!select) {
@@ -77,8 +81,9 @@
         select.setAttribute('aria-label', `Spelcategorie voor bestelling ${shipment}`);
         select.innerHTML = '<option value="">Kies een categorie</option><option value="pokemon">Pokémon</option><option value="magic">Magic: The Gathering</option>';
       }
-      categoryCell.replaceChildren(select);
-      select.value = categories.length === 1 ? categories[0] : '';
+      if (select.parentElement !== categoryCell) categoryCell.replaceChildren(select);
+      const value = categories.length === 1 ? categories[0] : '';
+      if (select.value !== value) select.value = value;
     }
 
     function refresh() {
