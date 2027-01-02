@@ -108,6 +108,7 @@
         }
 
         const rows = [];
+        const dateAdded = new Date().toISOString().slice(0, 10);
         for (const line of lines) {
           if (!line.trim()) continue;
           const p = line.split(sep);
@@ -123,7 +124,8 @@
               qty,
               price: Number.isFinite(price) ? price : 0,
               location: col(p, 'location', 'locatie') || $('location').value,
-              collection: collection.id
+              collection: collection.id,
+              dateAdded
             });
           }
         }
