@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Collecties beheren</title>
+  <title>Collecties · Zwemer TCG</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="supabase-config.js"></script>
   <script src="cloud.js"></script>
-  <script src="historical-collection.js"></script>
+  <script src="auth-guard.js" defer></script>
 </head>
 <body>
   <header>
-    <h1>📚 Collecties beheren</h1>
+    <h1>📚 Collecties</h1>
     <a href="./">← Dashboard</a>
   </header>
   <main>
     <div class="panel">
-      <p class="note">Samenvoegen verplaatst voorraad en verkooptoewijzingen naar de doelcollectie en telt de inkoopprijzen op. Verwijderen verwijdert ook alle voorraadkaarten uit die collectie. Historische verkopen worden automatisch aan de eenmalige historische collectie gekoppeld.</p>
-      <button type="button" id="createHistoricalCollection">Historische collectie aanmaken</button>
+      <p>Overzicht van je collecties. Gebruik Collectiebeheer om gegevens aan te passen.</p>
+      <p><a class="btn" href="collectiebeheer.html">Collectiebeheer openen</a></p>
       <div class="scroll">
         <table>
           <thead>
-            <tr><th>Collectie</th><th>Voorraadregels</th><th>Inkoopprijs</th><th>Bulk</th><th>Acties</th></tr>
+            <tr><th>Collectie</th><th>Voorraadregels</th><th>Aantal kaarten</th><th>Inkoopprijs</th><th>Type</th></tr>
           </thead>
-          <tbody id="rows"></tbody>
+          <tbody id="collectionOverview"></tbody>
         </table>
       </div>
       <p id="status" role="status"></p>
@@ -32,183 +32,35 @@
   </main>
   <script>
     (async () => {
-      await mtgReady;
-      const $ = id => document.getElementById(id);
-      const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[ch]));
-      const db = TCG.load();
-      db.collections ??= [];
-      db.items ??= [];
-      db.sales ??= [];
-      db.bulkSales ??= [];
-
-      function render() {
-        $('createHistoricalCollection').disabled = db.collections.some(collection => collection.isHistorical === true);
-        $('createHistoricalCollection').textContent = $('createHistoricalCollection').disabled
-          ? 'Historische collectie bestaat'
-          : 'Historische collectie aanmaken';
-        $('rows').innerHTML = db.collections.map(collection => {
-          const options = db.collections
-            .filter(other => String(other.id) !== String(collection.id) && !other.isHistorical)
-            .map(other => `<option value="${esc(other.id)}">${esc(other.name)}</option>`)
-            .join('');
-          const itemCount = db.items.filter(item => String(item.collection) === String(collection.id)).length;
-          return `<tr>
-            <td>${collection.isHistorical
-              ? `<input type="text" data-historical-name value="${esc(collection.name)}" aria-label="Naam historische collectie">`
-              : esc(collection.name)}</td>
-            <td>${itemCount}</td>
-            <td>${collection.isHistorical
-              ? `<input type="number" min="0" step="0.01" data-historical-cost value="${Number(collection.cost) || 0}" aria-label="Inkoopprijs historische collectie">`
-              : new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
-            <td><input type="checkbox" data-bulk="${esc(collection.id)}" ${collection.isBulk ? 'checked' : ''} aria-label="Bulkcollectie ${esc(collection.name)}"></td>
-            <td>
-              ${collection.isHistorical
-                ? `<button type="button" data-save-historical="${esc(collection.id)}">Wijzigingen opslaan</button>`
-                : `<button type="button" data-rename="${esc(collection.id)}">Naam wijzigen</button>
-                   <button type="button" data-cost="${esc(collection.id)}">Inkoopprijs</button>`}
-              <select aria-label="Doelcollectie voor ${esc(collection.name)}" data-target="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>
-                <option value="">Samenvoegen met…</option>${options}
-              </select>
-              <button type="button" data-merge="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>Samenvoegen</button>
-              <button type="button" data-delete="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Verwijderen</button>
-              ${collection.isHistorical ? '<small>Historische collectie (samenvoegen en verwijderen uitgeschakeld)</small>' : ''}
-            </td>
-          </tr>`;
-        }).join('') || '<tr><td colspan="5">Er zijn nog geen collecties.</td></tr>';
-      }
-
-      async function save() {
-        try {
-          await TCG.save(db);
-          $('status').textContent = 'Wijzigingen opgeslagen.';
-          render();
-          return true;
-        } catch (err) {
-          $('status').textContent = `Opslaan mislukt: ${err.message}`;
-          return false;
-        }
-      }
-
-      $('createHistoricalCollection').addEventListener('click', async () => {
-        const result = window.ensureHistoricalCollection(db);
-        if (await save()) {
-          $('status').textContent = result.changed
-            ? `Historische verkopen gekoppeld aan "${result.collection.name}".`
-            : 'De historische collectie bestaat al.';
-        }
-      });
-
-      $('rows').addEventListener('change', async e => {
-        const checkbox = e.target.closest('[data-bulk]');
-        if (!checkbox) return;
-        const collection = db.collections.find(c => String(c.id) === checkbox.dataset.bulk);
-        if (!collection) return;
-        collection.isBulk = checkbox.checked;
-        await save();
-      });
-
-      $('rows').addEventListener('click', async e => {
-        const button = e.target.closest('button');
-        if (!button) return;
-        const collection = db.collections.find(c => String(c.id) === String(
-          button.dataset.rename || button.dataset.cost || button.dataset.saveHistorical || button.dataset.merge || button.dataset.delete
-        ));
-        if (!collection) return;
-
-        if (button.dataset.saveHistorical) {
-          const row = button.closest('tr');
-          const name = row.querySelector('[data-historical-name]').value.trim();
-          const rawCost = row.querySelector('[data-historical-cost]').value;
-          const cost = Number(rawCost);
-          if (!name) {
-            $('status').textContent = 'De collectienaam mag niet leeg zijn.';
-            return;
-          }
-          if (db.collections.some(c => c !== collection && c.name.trim().toLowerCase() === name.toLowerCase())) {
-            $('status').textContent = 'Er bestaat al een collectie met deze naam.';
-            return;
-          }
-          if (!rawCost.trim() || !Number.isFinite(cost) || cost < 0) {
-            $('status').textContent = 'Vul een geldige inkoopprijs in.';
-            return;
-          }
-          collection.name = name;
-          collection.cost = cost;
-          await save();
-          return;
-        }
-
-        if (button.dataset.rename) {
-          const name = prompt('Nieuwe collectienaam', collection.name);
-          if (name === null) return;
-          const trimmed = name.trim();
-          if (!trimmed) {
-            $('status').textContent = 'De collectienaam mag niet leeg zijn.';
-            return;
-          }
-          if (db.collections.some(c => c !== collection && c.name.trim().toLowerCase() === trimmed.toLowerCase())) {
-            $('status').textContent = 'Er bestaat al een collectie met deze naam.';
-            return;
-          }
-          collection.name = trimmed;
-          await save();
-          return;
-        }
-
-        if (button.dataset.cost) {
-          const raw = prompt('Inkoopprijs (€)', collection.cost ?? 0);
-          if (raw === null) return;
-          const cost = Number(raw.replace(',', '.'));
-          if (!Number.isFinite(cost) || cost < 0) {
-            $('status').textContent = 'Vul een geldige inkoopprijs in.';
-            return;
-          }
-          collection.cost = cost;
-          await save();
-          return;
-        }
-
-        if (button.dataset.merge) {
-          const targetId = button.closest('tr').querySelector('[data-target]').value;
-          const target = db.collections.find(c => String(c.id) === targetId);
-          if (!target || target === collection) {
-            $('status').textContent = 'Kies een andere doelcollectie.';
-            return;
-          }
-          if (!confirm(`Voeg "${collection.name}" samen met "${target.name}"? De inkoopprijzen worden opgeteld.`)) return;
-          for (const item of db.items) {
-            if (String(item.collection) === String(collection.id)) item.collection = target.id;
-          }
-          for (const sale of db.sales) {
-            if (String(sale.collection) === String(collection.id)) sale.collection = target.id;
-          }
-          for (const sale of db.bulkSales) {
-            for (const allocation of sale.allocations || []) {
-              if (String(allocation.collection) === String(collection.id)) allocation.collection = target.id;
-            }
-          }
-          target.cost = (
-            Math.round(Number(target.cost || 0) * 100) +
-            Math.round(Number(collection.cost || 0) * 100)
-          ) / 100;
-          target.isBulk = Boolean(target.isBulk || collection.isBulk);
-          db.collections = db.collections.filter(c => c !== collection);
-          await save();
-          return;
-        }
-
-        if (button.dataset.delete) {
-          const count = db.items.filter(item => String(item.collection) === String(collection.id)).length;
-          if (!confirm(`Verwijder collectie "${collection.name}" en ${count} bijbehorende voorraadregels?`)) return;
-          db.collections = db.collections.filter(c => c !== collection);
-          db.items = db.items.filter(item => String(item.collection) !== String(collection.id));
-          await save();
-        }
-      });
-      render();
-    })();
+      await window.mtgReady;
+      const data = TCG.load();
+      const collections = data.collections || [];
+      const items = data.items || [];
+      const money = amount => new Intl.NumberFormat('nl-NL', {
+        style: 'currency',
+        currency: 'EUR'
+      }).format(Number(amount) || 0);
+      const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[char]));
+      document.getElementById('collectionOverview').innerHTML = collections.map(collection => {
+        const collectionItems = items.filter(item => String(item.collection) === String(collection.id));
+        const cardCount = collectionItems.reduce((total, item) => total + (Number(item.qty) || 0), 0);
+        return `<tr>
+          <td>${escapeHtml(collection.name)}</td>
+          <td>${collectionItems.length}</td>
+          <td>${cardCount}</td>
+          <td>${money(collection.cost)}</td>
+          <td>${collection.isHistorical ? 'Historisch' : collection.isBulk ? 'Bulk' : 'Normaal'}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="5">Er zijn nog geen collecties.</td></tr>';
+    })().catch(error => {
+      document.getElementById('status').textContent = `Collecties laden mislukt: ${error.message}`;
+    });
   </script>
 </body>
 </html>
