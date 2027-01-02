@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="supabase-config.js"></script>
   <script src="cloud.js"></script>
+  <script src="historical-collection.js"></script>
 </head>
 <body>
   <header>
@@ -16,7 +17,8 @@
   </header>
   <main>
     <div class="panel">
-      <p class="note">Samenvoegen verplaatst voorraad en verkooptoewijzingen naar de doelcollectie en telt de inkoopprijzen op. Verwijderen verwijdert ook alle voorraadkaarten uit die collectie.</p>
+      <p class="note">Samenvoegen verplaatst voorraad en verkooptoewijzingen naar de doelcollectie en telt de inkoopprijzen op. Verwijderen verwijdert ook alle voorraadkaarten uit die collectie. Historische verkopen worden automatisch aan de eenmalige historische collectie gekoppeld.</p>
+      <button type="button" id="createHistoricalCollection">Historische collectie aanmaken</button>
       <div class="scroll">
         <table>
           <thead>
@@ -42,9 +44,13 @@
       db.bulkSales ??= [];
 
       function render() {
+        $('createHistoricalCollection').disabled = db.collections.some(collection => collection.isHistorical === true);
+        $('createHistoricalCollection').textContent = $('createHistoricalCollection').disabled
+          ? 'Historische collectie bestaat'
+          : 'Historische collectie aanmaken';
         $('rows').innerHTML = db.collections.map(collection => {
           const options = db.collections
-            .filter(other => String(other.id) !== String(collection.id))
+            .filter(other => String(other.id) !== String(collection.id) && !other.isHistorical)
             .map(other => `<option value="${esc(other.id)}">${esc(other.name)}</option>`)
             .join('');
           const itemCount = db.items.filter(item => String(item.collection) === String(collection.id)).length;
@@ -54,13 +60,14 @@
             <td>${new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
             <td>${collection.isBulk ? 'Ja' : 'Nee'}</td>
             <td>
-              <button type="button" data-rename="${esc(collection.id)}">Naam wijzigen</button>
-              <button type="button" data-cost="${esc(collection.id)}">Inkoopprijs</button>
-              <select aria-label="Doelcollectie voor ${esc(collection.name)}" data-target="${esc(collection.id)}" ${options ? '' : 'disabled'}>
+              <button type="button" data-rename="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Naam wijzigen</button>
+              <button type="button" data-cost="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Inkoopprijs</button>
+              <select aria-label="Doelcollectie voor ${esc(collection.name)}" data-target="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>
                 <option value="">Samenvoegen met…</option>${options}
               </select>
-              <button type="button" data-merge="${esc(collection.id)}" ${options ? '' : 'disabled'}>Samenvoegen</button>
-              <button type="button" data-delete="${esc(collection.id)}">Verwijderen</button>
+              <button type="button" data-merge="${esc(collection.id)}" ${options && !collection.isHistorical ? '' : 'disabled'}>Samenvoegen</button>
+              <button type="button" data-delete="${esc(collection.id)}" ${collection.isHistorical ? 'disabled' : ''}>Verwijderen</button>
+              ${collection.isHistorical ? '<small>Beheerde collectie voor historische verkopen</small>' : ''}
             </td>
           </tr>`;
         }).join('') || '<tr><td colspan="5">Er zijn nog geen collecties.</td></tr>';
@@ -71,10 +78,21 @@
           await TCG.save(db);
           $('status').textContent = 'Wijzigingen opgeslagen.';
           render();
+          return true;
         } catch (err) {
           $('status').textContent = `Opslaan mislukt: ${err.message}`;
+          return false;
         }
       }
+
+      $('createHistoricalCollection').addEventListener('click', async () => {
+        const result = window.ensureHistoricalCollection(db);
+        if (await save()) {
+          $('status').textContent = result.changed
+            ? `Historische verkopen gekoppeld aan "${result.collection.name}".`
+            : 'De historische collectie bestaat al.';
+        }
+      });
 
       $('rows').addEventListener('click', async e => {
         const button = e.target.closest('button');
