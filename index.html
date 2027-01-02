@@ -28,7 +28,7 @@
       <div class="nav-dropdown">
         <button>Verkopen ▾</button>
         <div class="nav-submenu">
-          <button data-tab="verkoopgeschiedenis">Verkoopgeschiedenis</button>
+          <a href="verkoopgeschiedenis.html">Verkoopgeschiedenis</a>
           <a href="shipment-import.html">Cardmarket Import</a>
           <a href="bulk.html">Bulk verkopen</a>
           <button data-tab="handmatigverkopen">Handmatig verkopen</button>
@@ -78,27 +78,6 @@
         <div class="panel"><h2>💳 Kostenoverzicht</h2><div id="costSummary"></div></div>
       </div>
       <p id="summary"></p>
-    </section>
-
-    <section data-page id="verkoopgeschiedenis">
-      <div class="panel">
-        <h2>Verkoopgeschiedenis</h2>
-        <label>Sorteren op
-          <select id="salesSort">
-            <option value="date-desc">Datum (nieuwste eerst)</option>
-            <option value="date-asc">Datum (oudste eerst)</option>
-            <option value="category-asc">Spelcategorie (A-Z)</option>
-            <option value="category-desc">Spelcategorie (Z-A)</option>
-          </select>
-        </label>
-        <label><input id="editGameCategories" type="checkbox"> Spelcategorie toevoegen/bewerken per bestelling</label>
-        <div class="scroll">
-          <table>
-            <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet</th><th>Kosten</th><th>Spelcategorie</th><th>Actie</th></tr></thead>
-            <tbody id="salesTable"></tbody>
-          </table>
-        </div>
-      </div>
     </section>
 
     <section data-page id="handmatigverkopen">

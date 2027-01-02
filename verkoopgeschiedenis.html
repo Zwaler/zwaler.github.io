@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Verkoopgeschiedenis · Zwemer TCG</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+  <script src="sales-history.js" defer></script>
+  <script src="sales-categories.js" defer></script>
+  <script src="auth-guard.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Verkoopgeschiedenis</h1>
+    <a href="./">← Dashboard</a>
+  </header>
+  <main>
+    <div class="panel">
+      <label>Sorteren op
+        <select id="salesSort">
+          <option value="date-desc">Datum (nieuwste eerst)</option>
+          <option value="date-asc">Datum (oudste eerst)</option>
+          <option value="category-asc">Spelcategorie (A-Z)</option>
+          <option value="category-desc">Spelcategorie (Z-A)</option>
+        </select>
+      </label>
+      <label><input id="editGameCategories" type="checkbox"> Spelcategorie toevoegen/bewerken per bestelling</label>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Datum</th><th>Bestelling</th><th>Kaarten</th><th>Omzet</th><th>Kosten</th><th>Spelcategorie</th><th>Actie</th></tr></thead>
+          <tbody id="salesTable"></tbody>
+        </table>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
+  </main>
+</body>
+</html>
