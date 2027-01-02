@@ -4,6 +4,8 @@
   async function init() {
     await window.mtgReady;
     const $ = id => document.getElementById(id);
+    const pageSize = 50;
+    let currentPage = 1;
     const money = amount => new Intl.NumberFormat('nl-NL', {
       style: 'currency',
       currency: 'EUR'
@@ -23,11 +25,43 @@
       for (const sale of sales) {
         const shipment = String(sale.shipment || sale.shipmentId || sale.orderId || '');
         const key = shipment ? `ship:${shipment}` : `manual:${sale.id}`;
-        if (!buckets.has(key)) buckets.set(key, {shipment, rows: [], date: sale.date});
-        buckets.get(key).rows.push(sale);
+        if (!buckets.has(key)) buckets.set(key, {shipment, rows: [], date: sale.date, index: buckets.size});
+        const bucket = buckets.get(key);
+        bucket.rows.push(sale);
+        if (sale.date && (!bucket.date || sale.date < bucket.date)) bucket.date = sale.date;
       }
 
-      $('salesTable').innerHTML = [...buckets.values()].reverse().map(bucket => {
+      const from = $('salesDateFrom').value;
+      const to = $('salesDateTo').value;
+      if (from && to && from > to) {
+        $('salesTable').replaceChildren();
+        $('salesPagination').replaceChildren();
+        $('status').textContent = 'Ongeldig datumbereik: de begindatum valt na de einddatum.';
+        return;
+      }
+      const filtered = [...buckets.values()].filter(bucket =>
+        (!from || bucket.date >= from) && (!to || bucket.date <= to)
+      );
+      $('status').textContent = '';
+      const [sortField, sortDirection] = $('salesSort').value.split('-');
+      const category = bucket => {
+        const categories = [...new Set(bucket.rows
+          .filter(sale => !sale.shippingLine)
+          .map(sale => sale.gameCategory)
+          .filter(Boolean))];
+        return categories.length > 1 ? 'meerdere categorieën' : categories[0] || 'niet ingedeeld';
+      };
+      filtered.sort((a, b) => {
+        const aValue = sortField === 'category' ? category(a) : a.date || '';
+        const bValue = sortField === 'category' ? category(b) : b.date || '';
+        const comparison = aValue.localeCompare(bValue, 'nl', {sensitivity: 'base'});
+        return (sortDirection === 'desc' ? -comparison : comparison) || a.index - b.index;
+      });
+
+      const pageCount = Math.ceil(filtered.length / pageSize);
+      currentPage = Math.min(currentPage, Math.max(pageCount, 1));
+      const page = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+      $('salesTable').innerHTML = page.map(bucket => {
         const gross = bucket.rows.reduce((total, sale) => total + Number(sale.revenue || 0), 0);
         const fees = bucket.rows.reduce((total, sale) => total + Number(sale.fees || 0), 0);
         const refunds = (data.shipmentRefunds || [])
@@ -52,7 +86,31 @@
           <td>${bucket.shipment ? `<button type="button" data-refund="${escapeHtml(bucket.shipment)}">Refund</button>` : ''}</td>
         </tr>`;
       }).join('');
+      $('salesPagination').innerHTML = pageCount > 1
+        ? `<button type="button" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>Vorige</button>
+          <span>Pagina ${currentPage} van ${pageCount} · ${filtered.length} shipments</span>
+          <button type="button" data-page="${currentPage + 1}" ${currentPage === pageCount ? 'disabled' : ''}>Volgende</button>`
+        : `<span>${filtered.length} shipments${pageCount === 1 ? ' · Pagina 1 van 1' : ''}</span>`;
     }
+
+    for (const id of ['salesDateFrom', 'salesDateTo', 'salesSort']) {
+      $(id).addEventListener('change', () => {
+        currentPage = 1;
+        render();
+      });
+    }
+    $('clearSalesDates').addEventListener('click', () => {
+      $('salesDateFrom').value = '';
+      $('salesDateTo').value = '';
+      currentPage = 1;
+      render();
+    });
+    $('salesPagination').addEventListener('click', event => {
+      const button = event.target.closest('[data-page]');
+      if (!button || button.disabled) return;
+      currentPage = Number(button.dataset.page);
+      render();
+    });
 
     $('salesTable').addEventListener('click', async event => {
       const button = event.target.closest('[data-refund]');

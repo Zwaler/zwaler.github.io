@@ -19,6 +19,12 @@
   </header>
   <main>
     <div class="panel">
+      <fieldset>
+        <legend>Filter op datum</legend>
+        <label>Van <input id="salesDateFrom" type="date"></label>
+        <label>Tot en met <input id="salesDateTo" type="date"></label>
+        <button id="clearSalesDates" type="button">Datums wissen</button>
+      </fieldset>
       <label>Sorteren op
         <select id="salesSort">
           <option value="date-desc">Datum (nieuwste eerst)</option>
@@ -34,6 +40,7 @@
           <tbody id="salesTable"></tbody>
         </table>
       </div>
+      <nav id="salesPagination" aria-label="Pagina's verkoopgeschiedenis"></nav>
       <p id="status" role="status"></p>
     </div>
   </main>

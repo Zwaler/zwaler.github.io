@@ -62,7 +62,7 @@
             <td>${collection.isHistorical
               ? `<input type="number" min="0" step="0.01" data-historical-cost value="${Number(collection.cost) || 0}" aria-label="Inkoopprijs historische collectie">`
               : new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(collection.cost) || 0)}</td>
-            <td>${collection.isBulk ? 'Ja' : 'Nee'}</td>
+            <td><input type="checkbox" data-bulk="${esc(collection.id)}" ${collection.isBulk ? 'checked' : ''} aria-label="Bulkcollectie ${esc(collection.name)}"></td>
             <td>
               ${collection.isHistorical
                 ? `<button type="button" data-save-historical="${esc(collection.id)}">Wijzigingen opslaan</button>`
@@ -98,6 +98,15 @@
             ? `Historische verkopen gekoppeld aan "${result.collection.name}".`
             : 'De historische collectie bestaat al.';
         }
+      });
+
+      $('rows').addEventListener('change', async e => {
+        const checkbox = e.target.closest('[data-bulk]');
+        if (!checkbox) return;
+        const collection = db.collections.find(c => String(c.id) === checkbox.dataset.bulk);
+        if (!collection) return;
+        collection.isBulk = checkbox.checked;
+        await save();
       });
 
       $('rows').addEventListener('click', async e => {

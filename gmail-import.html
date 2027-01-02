@@ -141,7 +141,10 @@
         const shipping=Number(String(text.match(/^Shipping\s+([\d,.]+)\s*EUR/im)?.[1]||0).replace(',','.'));
         const contents=text.split(/Contents:\s*/i)[1]||'';
         const body=contents.split(/\+{10,}/)[1]||contents;
-        const cards=body.split(/\r?\n/).map(line=>line.trim()).map(line=>{
+        const lines=body.split(/\r?\n/).map(line=>line.trim());
+        const cardLines=lines.filter(line=>/^\d+\s*x\b/i.test(line));
+        const truncatedCardLines=cardLines.filter(line=>/(?:\.{2,}|…)/.test(line));
+        const cards=lines.map(line=>{
           const match=line.match(/^(\d+)x\s+(.+?)\s+\(([^()]*)\)(?:\s+-\s+.*?)?\s+([\d,.]+)\s+EUR$/i);
           return match?{qty:Number(match[1]),name:match[2],set:match[3]}:null;
         }).filter(Boolean);
@@ -150,6 +153,7 @@
         if(!shipment)reasons.push('Shipmentnummer ontbreekt');
         if(orderStatus?.toLowerCase()!=='paid')reasons.push('Bestelling niet als betaald herkend');
         if(!cards.length)reasons.push('Kaarten niet herkend');
+        if(truncatedCardLines.length)reasons.push(`Kaartregel afgekapt met puntjes (${truncatedCardLines.length})`);
         if(shipment&&(db.shipments.some(item=>String(item.shipment)===shipment)||db.sales.some(item=>String(item.shipment)===shipment)))reasons.push('Al geïmporteerd');
         for(const card of cards){
           const normalize=value=>String(value||'').trim().toLowerCase();
@@ -222,7 +226,8 @@
           }
           renderResults();
           const hidden=$('hideImported').checked?loadedEmails.filter(email=>email.inspection.reasons.includes('Al geïmporteerd')).length:0;
-          status(loaded+' Cardmarket-berichten geladen.'+(hidden?' '+hidden+' al geïmporteerde shipment'+(hidden===1?'':'s')+' weggefilterd.':''));
+          const truncated=loadedEmails.filter(email=>email.inspection.reasons.some(reason=>reason.startsWith('Kaartregel afgekapt met puntjes'))).length;
+          status(loaded+' Cardmarket-berichten geladen.'+(truncated?` Fout: ${truncated} bericht${truncated===1?' bevat':'en bevatten'} mogelijk afgekorte kaartregels; controleer deze handmatig.`:'')+(hidden?' '+hidden+' al geïmporteerde shipment'+(hidden===1?'':'s')+' weggefilterd.':''));
         }catch(e){status('Zoeken mislukt: '+e.message)}
       };
       $('copy').onclick=async()=>{
