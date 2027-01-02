@@ -1,3 +1,208 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bulk verkopen</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script></head><body><header><h1>📦 Bulk verkopen</h1><a href="./">← Dashboard</a></header><main><div class="panel"><form id="form"><label>Ontvangen verkoopbedrag (€)<input id="revenue" type="number" min="0" step="0.01" required></label><label>Overige verkoopkosten (€)<input id="fees" type="number" min="0" step="0.01" value="0" required></label><button>Bulkverkoop boeken</button></form><p class="note">Netto opbrengst wordt eerst aan de oudste nog niet terugverdiende bulkcollectie toegewezen, daarna aan de volgende.</p></div><div class="panel"><h2>Bulkcollecties</h2><div id="rows"></div></div><p id="status"></p></main><script>
-(async()=>{await mtgReady;let db=TCG.load();db.bulkSales??=[];db.collections??=[];const money=n=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(n);function paid(c){return db.bulkSales.reduce((n,s)=>n+(s.allocations||[]).filter(a=>String(a.collection)===String(c.id)).reduce((v,a)=>v+Number(a.amount||0),0),0)}function render(){document.getElementById('rows').innerHTML=db.collections.filter(c=>c.isBulk).map(c=>`<p><strong>${c.name}</strong>: inkoop ${money(c.cost)}, toegewezen ${money(paid(c))}, resterend ${money(Math.max(0,Number(c.cost)-paid(c)))}</p>`).join('')||'Geen bulkcollecties. Markeer een collectie als bulk in het dashboard.'}document.getElementById('form').onsubmit=async e=>{e.preventDefault();const revenue=Number(document.getElementById('revenue').value),fees=Number(document.getElementById('fees').value);if(!Number.isFinite(revenue)||!Number.isFinite(fees)||revenue<0||fees<0||fees>revenue)return alert('Controleer de bedragen');let remaining=Math.round((revenue-fees)*100),allocations=[];const bulk=db.collections.filter(c=>c.isBulk);if(!bulk.length)return alert('Geen bulkcollecties');for(const c of bulk){const due=Math.max(0,Math.round((Number(c.cost)-paid(c))*100)),take=Math.min(remaining,due);if(take>0){allocations.push({collection:c.id,amount:take/100});remaining-=take}if(!remaining)break}if(remaining>0)allocations.push({collection:bulk[bulk.length-1].id,amount:remaining/100});db.bulkSales.push({id:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),revenue,fees,allocations});try{await TCG.save(db);render();e.target.reset();document.getElementById('status').textContent='Bulkverkoop opgeslagen.'}catch(err){document.getElementById('status').textContent=err.message}};render()})();
-</script></body></html>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bulk verkopen</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+</head>
+<body>
+  <header>
+    <h1>📦 Bulk verkopen</h1>
+    <a href="./">← Dashboard</a>
+  </header>
+  <main>
+    <div class="panel">
+      <form id="form">
+        <label>Datum
+          <input id="date" type="date" required>
+        </label>
+        <label>Beschrijving
+          <input id="description" type="text" maxlength="200" placeholder="Bijvoorbeeld: verkoop beurs Utrecht">
+        </label>
+        <label>Ontvangen verkoopbedrag (€)
+          <input id="revenue" type="number" min="0" step="0.01" required>
+        </label>
+        <label>Overige verkoopkosten (€)
+          <input id="fees" type="number" min="0" step="0.01" value="0" required>
+        </label>
+        <button id="submitButton">Bulkverkoop boeken</button>
+        <button id="cancelEdit" type="button" hidden>Annuleren</button>
+      </form>
+      <p class="note">Netto opbrengst wordt eerst aan de oudste nog niet terugverdiende bulkcollectie toegewezen, daarna aan de volgende.</p>
+    </div>
+    <div class="panel">
+      <h2>Geschiedenis bulkverkopen</h2>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr><th>Datum</th><th>Beschrijving</th><th>Ontvangen</th><th>Kosten</th><th>Netto</th><th>Toegewezen aan collecties</th><th>Acties</th></tr>
+          </thead>
+          <tbody id="history"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Bulkcollecties</h2>
+      <div id="rows"></div>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
+  <script>
+    (async () => {
+      await mtgReady;
+      const $ = id => document.getElementById(id);
+      let db = TCG.load();
+      db.bulkSales ??= [];
+      db.collections ??= [];
+      let editingId = null;
+      const money = n => new Intl.NumberFormat('nl-NL', {style:'currency',currency:'EUR'}).format(Number(n) || 0);
+      const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+      const today = () => new Date().toISOString().slice(0, 10);
+
+      function paid(collection, beforeIndex = db.bulkSales.length) {
+        return db.bulkSales.slice(0, beforeIndex).reduce((total, sale) =>
+          total + (sale.allocations || [])
+            .filter(allocation => String(allocation.collection) === String(collection.id))
+            .reduce((amount, allocation) => amount + Number(allocation.amount || 0), 0), 0);
+      }
+
+      function reallocateSales() {
+        const bulk = db.collections.filter(collection => collection.isBulk);
+        if (!bulk.length) return;
+        const assigned = new Map(bulk.map(collection => [String(collection.id), 0]));
+        for (const sale of db.bulkSales) {
+          let remaining = Math.max(0, Math.round((Number(sale.revenue) - Number(sale.fees)) * 100));
+          const allocations = [];
+          for (const collection of bulk) {
+            const key = String(collection.id);
+            const due = Math.max(0, Math.round(Number(collection.cost || 0) * 100) - assigned.get(key));
+            const amount = Math.min(remaining, due);
+            if (amount > 0) {
+              allocations.push({collection: collection.id, amount: amount / 100});
+              assigned.set(key, assigned.get(key) + amount);
+              remaining -= amount;
+            }
+            if (!remaining) break;
+          }
+          if (remaining > 0) {
+            const last = bulk[bulk.length - 1];
+            allocations.push({collection: last.id, amount: remaining / 100});
+            const key = String(last.id);
+            assigned.set(key, assigned.get(key) + remaining);
+          }
+          sale.allocations = allocations;
+        }
+      }
+
+      function render() {
+        $('rows').innerHTML = db.collections.filter(collection => collection.isBulk).map(collection =>
+          `<p><strong>${esc(collection.name)}</strong>: inkoop ${money(collection.cost)}, toegewezen ${money(paid(collection))}, resterend ${money(Math.max(0, Number(collection.cost) - paid(collection)))}</p>`
+        ).join('') || 'Geen bulkcollecties. Markeer een collectie als bulk in het dashboard.';
+
+        $('history').innerHTML = [...db.bulkSales].reverse().map(sale => {
+          const allocationText = (sale.allocations || []).map(allocation => {
+            const collection = db.collections.find(item => String(item.id) === String(allocation.collection));
+            return `${esc(collection?.name || 'Verwijderde collectie')}: ${money(allocation.amount)}`;
+          }).join('<br>') || '—';
+          return `<tr>
+            <td>${esc(sale.date)}</td>
+            <td>${esc(sale.description || '—')}</td>
+            <td>${money(sale.revenue)}</td>
+            <td>${money(sale.fees)}</td>
+            <td>${money(Number(sale.revenue || 0) - Number(sale.fees || 0))}</td>
+            <td>${allocationText}</td>
+            <td><button type="button" data-edit="${esc(sale.id)}">Bewerken</button></td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="7">Nog geen bulkverkopen geboekt.</td></tr>';
+      }
+
+      function resetForm() {
+        editingId = null;
+        $('form').reset();
+        $('date').value = today();
+        $('fees').value = '0';
+        $('submitButton').textContent = 'Bulkverkoop boeken';
+        $('cancelEdit').hidden = true;
+      }
+
+      function startEditing(sale) {
+        editingId = sale.id;
+        $('date').value = sale.date || today();
+        $('description').value = sale.description || '';
+        $('revenue').value = sale.revenue;
+        $('fees').value = sale.fees;
+        $('submitButton').textContent = 'Wijzigingen opslaan';
+        $('cancelEdit').hidden = false;
+        $('form').scrollIntoView({behavior: 'smooth', block: 'start'});
+        $('status').textContent = 'Bulkverkoop wordt bewerkt.';
+      }
+
+      $('form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const wasEditing = Boolean(editingId);
+        const revenue = Number($('revenue').value);
+        const fees = Number($('fees').value);
+        const date = $('date').value;
+        const description = $('description').value.trim();
+        if (!date || !Number.isFinite(revenue) || !Number.isFinite(fees) ||
+            revenue < 0 || fees < 0 || fees > revenue) {
+          $('status').textContent = 'Controleer de datum en bedragen.';
+          return;
+        }
+        const bulk = db.collections.filter(collection => collection.isBulk);
+        if (!editingId && !bulk.length) {
+          $('status').textContent = 'Geen bulkcollecties.';
+          return;
+        }
+        if (editingId) {
+          const sale = db.bulkSales.find(item => String(item.id) === String(editingId));
+          if (!sale) {
+            $('status').textContent = 'Deze bulkverkoop is niet meer gevonden.';
+            resetForm();
+            return;
+          }
+          Object.assign(sale, {date, description, revenue, fees});
+        } else {
+          db.bulkSales.push({
+            id: crypto.randomUUID(),
+            date,
+            description,
+            revenue,
+            fees,
+            allocations: []
+          });
+        }
+        reallocateSales();
+        try {
+          await TCG.save(db);
+          resetForm();
+          render();
+          $('status').textContent = wasEditing ? 'Bulkverkoop bijgewerkt.' : 'Bulkverkoop opgeslagen.';
+        } catch (error) {
+          $('status').textContent = `Opslaan mislukt: ${error.message}`;
+        }
+      });
+
+      $('history').addEventListener('click', event => {
+        const button = event.target.closest('[data-edit]');
+        if (!button) return;
+        const sale = db.bulkSales.find(item => String(item.id) === button.dataset.edit);
+        if (sale) startEditing(sale);
+      });
+      $('cancelEdit').addEventListener('click', () => {
+        resetForm();
+        $('status').textContent = '';
+      });
+
+      $('date').value = today();
+      render();
+    })();
+  </script>
+</body>
+</html>
