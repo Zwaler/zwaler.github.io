@@ -59,22 +59,70 @@
       $('collectionMode').addEventListener('change', updateCollectionOptions);
       updateCollectionOptions();
 
+      function parseCsv(text, separator) {
+        const records = [];
+        let record = [];
+        let field = '';
+        let quoted = false;
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          if (quoted) {
+            if (char === '"' && text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else if (char === '"') {
+              quoted = false;
+            } else {
+              field += char;
+            }
+          } else if (char === '"' && field.length === 0) {
+            quoted = true;
+          } else if (char === separator) {
+            record.push(field);
+            field = '';
+          } else if (char === '\n' || char === '\r') {
+            if (char === '\r' && text[i + 1] === '\n') i++;
+            record.push(field);
+            records.push(record);
+            record = [];
+            field = '';
+          } else {
+            field += char;
+          }
+        }
+
+        if (quoted) throw new Error('Het CSV-bestand bevat een niet-afgesloten aanhalingsteken.');
+        if (field.length || record.length) {
+          record.push(field);
+          records.push(record);
+        }
+        return records;
+      }
+
       $('form').onsubmit = async e => {
         e.preventDefault();
         const file = $('csv').files[0];
         if (!file) return;
 
         const text = (await file.text()).replace(/^\uFEFF/, '');
-        const lines = text.trim().split(/\r?\n/);
-        if (!lines.length || !lines[0]) {
+        const firstLine = text.split(/\r?\n/, 1)[0];
+        if (!firstLine.trim()) {
           $('status').textContent = 'Het CSV-bestand is leeg.';
           return;
         }
-        const sep = lines[0].includes(';') ? ';' : ',';
-        const header = lines.shift().split(sep).map(x => x.trim().toLowerCase());
+        const sep = firstLine.includes(';') ? ';' : ',';
+        let records;
+        try {
+          records = parseCsv(text, sep);
+        } catch (err) {
+          $('status').textContent = err.message;
+          return;
+        }
+        const header = records.shift().map(x => x.trim().toLowerCase());
         const col = (row, ...names) => {
           const i = header.findIndex(h => names.includes(h));
-          return i < 0 ? '' : String(row[i] || '').trim().replace(/^"|"$/g, '');
+          return i < 0 ? '' : String(row[i] ?? '').trim();
         };
 
         const useExisting = $('collectionMode').value === 'existing' && db.collections.length > 0;
@@ -109,9 +157,8 @@
 
         const rows = [];
         const dateAdded = new Date().toISOString().slice(0, 10);
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const p = line.split(sep);
+        for (const p of records) {
+          if (p.every(value => !value.trim())) continue;
           const qty = Number(col(p, 'qty', 'quantity', 'aantal') || 1);
           const price = Number(col(p, 'price', 'prijs', 'sellprice').replace(',', '.'));
           const card = col(p, 'name', 'kaartnaam', 'card name');
