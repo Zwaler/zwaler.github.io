@@ -1,3 +1,160 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Opslaglocaties</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script></head><body><header><h1>🗃️ Opslaglocaties</h1><a href="./">← Dashboard</a></header><main><div class="panel"><h2>Nieuwe box</h2><form id="form"><label>Spel<select id="game"><option value="magic">Magic: The Gathering</option><option value="pokemon">Pokémon</option><option value="">Overig / geen prefix</option></select></label><label>Locatiecode (zonder prefix)<input id="code" placeholder="01" required></label><p id="prefixPreview" class="note"></p><label>Capaciteit<input id="capacity" type="number" min="1" value="60" required></label><button>Toevoegen</button></form></div><section class="panel"><h2>Combineren (maximaal 100%)</h2><p class="note">Suggesties combineren telkens twee locaties. Een locatie onder 50% kan als bron dienen; de bestemming heeft na samenvoegen voldoende capaciteit. Suggesties zijn afzonderlijke opties; combineer een locatie die vaker voorkomt maar één keer.</p><div id="combinations"></div></section><section class="panel"><h2>Lege opslaglocaties</h2><p class="note">Deze locaties bevatten geen kaarten en kun je verwijderen of vullen.</p><div id="emptyLocations"></div></section><h2>Alle opslaglocaties</h2><div id="rows" class="cards"></div></main><script>
-(async()=>{await mtgReady;let db=TCG.load();db.locations??=[];db.items??=[];const prefixes={magic:db.settings?.locationPrefixes?.magic??'M-',pokemon:db.settings?.locationPrefixes?.pokemon??'P-'};const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));function updatePrefixPreview(){const prefix=prefixes[document.getElementById('game').value]||'';const suffix=document.getElementById('code').value.trim();document.getElementById('prefixPreview').textContent=`Nieuwe locatiecode: ${prefix}${suffix||'…'}`}function render(){const map=new Map(db.locations.map(l=>[l.code,l]));for(const i of db.items)if(i.location&&!map.has(i.location))map.set(i.location,{code:i.location,capacity:60});const locations=[...map.values()].map(l=>{const capacity=Math.max(1,Number(l.capacity)||60),qty=db.items.filter(i=>i.location===l.code).reduce((n,i)=>n+Number(i.qty||0),0);return {...l,capacity,qty,fill:qty/capacity*100}}).sort((a,b)=>a.code.localeCompare(b.code));document.getElementById('rows').innerHTML=locations.map(l=>`<div class="card"><strong>${escapeHtml(l.code)}</strong><p>${l.qty} / ${l.capacity} kaarten (${(Math.round(l.fill*10)/10)}%)</p></div>`).join('');const pairs=[];for(let i=0;i<locations.length;i++)for(let j=i+1;j<locations.length;j++){const a=locations[i],b=locations[j],qty=a.qty+b.qty;if(!a.qty||!b.qty)continue;const options=[];if(a.fill<50&&qty<=b.capacity)options.push({source:a,target:b});if(b.fill<50&&qty<=a.capacity)options.push({source:b,target:a});options.sort((x,y)=>(qty/x.target.capacity)-(qty/y.target.capacity)||x.target.code.localeCompare(y.target.code));if(!options.length)continue;const {source,target}=options[0];pairs.push({source,target,qty,fill:qty/target.capacity*100})}document.getElementById('combinations').innerHTML=pairs.length?`<div class="cards">${pairs.map(p=>`<div class="card"><strong>${escapeHtml(p.source.code)} → ${escapeHtml(p.target.code)}</strong><p>${p.source.qty} + ${p.target.qty} = ${p.qty} / ${p.target.capacity} kaarten (${(Math.round(p.fill*10)/10)}% na combineren)</p></div>`).join('')}</div>`:'<p class="note">Geen passende combinaties gevonden.</p>';const empty=locations.filter(l=>l.qty===0);document.getElementById('emptyLocations').innerHTML=empty.length?`<div class="cards">${empty.map(l=>`<div class="card"><strong>${escapeHtml(l.code)}</strong><p>Leeg · capaciteit ${l.capacity} kaarten</p></div>`).join('')}</div>`:'<p class="note">Geen lege opslaglocaties.</p>'}const form=document.getElementById('form');form.onsubmit=async e=>{e.preventDefault();const prefix=prefixes[document.getElementById('game').value]||'',suffix=document.getElementById('code').value.trim(),code=`${prefix}${suffix}`,capacity=Number(document.getElementById('capacity').value);if(db.locations.some(l=>String(l.code).toLowerCase()===code.toLowerCase()))return alert('Locatie bestaat al');db.locations.push({code,capacity});await TCG.save(db);e.target.reset();updatePrefixPreview();render()};document.getElementById('game').addEventListener('change',updatePrefixPreview);document.getElementById('code').addEventListener('input',updatePrefixPreview);updatePrefixPreview();render()})();
-</script></body></html>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Opslaglocaties</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+</head>
+<body>
+  <header>
+    <h1>🗃️ Opslaglocaties</h1>
+    <a href="./">← Dashboard</a>
+  </header>
+  <main>
+    <section class="panel">
+      <h2>Combineren (maximaal 100%)</h2>
+      <p class="note">Een locatie onder 50% kan als bron dienen. Alleen locaties met dezelfde codegroep (vóór de cijfers) worden gecombineerd, bijvoorbeeld M-A001 met M-A002 maar niet met M-T001. Elke locatie komt maximaal één keer in de suggesties voor.</p>
+      <label>Filter op spel<select id="gameFilter"><option value="all">Alle spellen</option></select></label>
+      <div id="combinations"></div>
+    </section>
+    <section class="panel">
+      <h2>Lege opslaglocaties</h2>
+      <p class="note">Deze locaties bevatten geen kaarten en kun je verwijderen of vullen.</p>
+      <div id="emptyLocations"></div>
+    </section>
+    <h2>Alle opslaglocaties</h2>
+    <div id="rows" class="cards"></div>
+  </main>
+  <script>
+    (async () => {
+      await mtgReady;
+      const db = TCG.load();
+      db.locations ??= [];
+      db.items ??= [];
+      const prefixes = {
+        magic: db.settings?.locationPrefixes?.magic ?? 'M-',
+        pokemon: db.settings?.locationPrefixes?.pokemon ?? 'P-'
+      };
+      const labels = {magic: 'Magic: The Gathering', pokemon: 'Pokémon'};
+      const $ = id => document.getElementById(id);
+      const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+
+      function gameFor(code) {
+        const normalizedCode = String(code).trim().toUpperCase();
+        const matches = Object.entries(prefixes)
+          .map(([game, prefix]) => [game, String(prefix).trim().toUpperCase()])
+          .filter(([, prefix]) => prefix && normalizedCode.startsWith(prefix))
+          .sort((a, b) => b[1].length - a[1].length);
+        return matches[0]?.[0] || 'other';
+      }
+
+      function codeGroup(code) {
+        const normalizedCode = String(code).trim().toUpperCase();
+        const firstDigit = normalizedCode.search(/\d/);
+        if (firstDigit < 0) return normalizedCode;
+        return normalizedCode.slice(0, firstDigit).replace(/[-_.\s]+$/, '');
+      }
+
+      function populateGameFilter() {
+        const filter = $('gameFilter');
+        const selected = filter.value || 'all';
+        const options = [
+          ['all', 'Alle spellen'],
+          ...Object.entries(prefixes)
+            .filter(([, prefix]) => String(prefix).trim())
+            .map(([game]) => [game, labels[game]]),
+          ['other', 'Overig / geen prefix']
+        ];
+        filter.innerHTML = options
+          .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`)
+          .join('');
+        filter.value = options.some(([value]) => value === selected) ? selected : 'all';
+      }
+
+      function render() {
+        const map = new Map(db.locations.map(location => [location.code, location]));
+        for (const item of db.items) {
+          if (item.location && !map.has(item.location)) {
+            map.set(item.location, {code: item.location, capacity: 60});
+          }
+        }
+        const allLocations = [...map.values()].map(location => {
+          const capacity = Math.max(1, Number(location.capacity) || 60);
+          const qty = db.items
+            .filter(item => item.location === location.code)
+            .reduce((total, item) => total + Number(item.qty || 0), 0);
+          return {...location, capacity, qty, fill: qty / capacity * 100};
+        }).sort((a, b) => a.code.localeCompare(b.code));
+        const selectedGame = $('gameFilter').value;
+        const locations = allLocations.filter(location =>
+          selectedGame === 'all' || gameFor(location.code) === selectedGame
+        );
+
+        $('rows').innerHTML = locations.map(location => `
+          <div class="card">
+            <strong>${escapeHtml(location.code)}</strong>
+            <p>${location.qty} / ${location.capacity} kaarten (${(Math.round(location.fill * 10) / 10)}%)</p>
+          </div>
+        `).join('') || '<p class="note">Geen opslaglocaties voor dit filter.</p>';
+
+        const used = new Set();
+        const combinations = [];
+        const sources = locations
+          .filter(location => location.qty > 0 && location.fill < 50)
+          .sort((a, b) => a.fill - b.fill || a.code.localeCompare(b.code));
+
+        for (const source of sources) {
+          if (used.has(source.code)) continue;
+          const targets = locations
+            .filter(target =>
+              target.code !== source.code &&
+              target.qty > 0 &&
+              !used.has(target.code) &&
+              codeGroup(source.code) === codeGroup(target.code) &&
+              source.qty + target.qty <= target.capacity
+            )
+            .sort((a, b) =>
+              (a.capacity - source.qty - a.qty) - (b.capacity - source.qty - b.qty) ||
+              a.code.localeCompare(b.code)
+            );
+          const target = targets[0];
+          if (!target) continue;
+          const qty = source.qty + target.qty;
+          combinations.push({source, target, qty, fill: qty / target.capacity * 100});
+          used.add(source.code);
+          used.add(target.code);
+        }
+
+        $('combinations').innerHTML = combinations.length
+          ? `<div class="cards">${combinations.map(combination => `
+              <div class="card">
+                <strong>${escapeHtml(combination.source.code)} → ${escapeHtml(combination.target.code)}</strong>
+                <p>${combination.source.qty} + ${combination.target.qty} = ${combination.qty} / ${combination.target.capacity} kaarten (${(Math.round(combination.fill * 10) / 10)}% na combineren)</p>
+              </div>
+            `).join('')}</div>`
+          : '<p class="note">Geen passende combinaties gevonden.</p>';
+
+        const emptyLocations = locations.filter(location => location.qty === 0);
+        $('emptyLocations').innerHTML = emptyLocations.length
+          ? `<div class="cards">${emptyLocations.map(location => `
+              <div class="card">
+                <strong>${escapeHtml(location.code)}</strong>
+                <p>Leeg · capaciteit ${location.capacity} kaarten</p>
+              </div>
+            `).join('')}</div>`
+          : '<p class="note">Geen lege opslaglocaties.</p>';
+      }
+
+      $('gameFilter').addEventListener('change', render);
+      populateGameFilter();
+      render();
+    })();
+  </script>
+</body>
+</html>
