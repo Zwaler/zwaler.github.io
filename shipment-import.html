@@ -66,12 +66,13 @@
         const contents=text.split(/Contents:\s*/i)[1]||'';
         const body=contents.split(/\+{10,}/)[1]||contents;
         const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean),cards=[];
+        const truncatedCardLines=lines.filter(line=>/^\d+\s*x\b/i.test(line)&&/(?:\.{2,}|…)/.test(line));
         for(const line of lines){
           const match=line.match(/^(\d+)x\s+(.+?)\s+\(([^()]*)\)(?:\s+-\s+.*?)?\s+([\d,.]+)\s+EUR$/i);
           if(match)cards.push({qty:Number(match[1]),name:match[2],set:match[3],price:amount(match[4]),historical:false});
         }
         const country=countryFrom(text);
-        return {shipment,buyer,status:orderStatus,total,commission,shipping,cards,country,emailDate:validDate(emailDate)?emailDate:''};
+        return {shipment,buyer,status:orderStatus,total,commission,shipping,cards,country,emailDate:validDate(emailDate)?emailDate:'',truncatedCardLines};
       }
 
       function planOrder(value){
@@ -181,6 +182,10 @@
         order=null;plan=null;$('overwrite').checked=false;$('overwriteOption').hidden=true;$('book').disabled=true;$('preview').replaceChildren();
         order=parse($('raw').value,pendingEmails[pendingIndex]?.emailDate);
         $('historyDate').value=order.emailDate||new Date().toISOString().slice(0,10);
+        if(order.truncatedCardLines.length){
+          $('status').textContent='Fout: een of meer kaartregels zijn afgekapt met puntjes. Pas de kaartregel(s) handmatig aan in de e-mailtekst en analyseer opnieuw; er is nog niets geboekt.';
+          return;
+        }
         if(!order.shipment||!order.cards.length){
           $('status').textContent='Shipment of kaarten niet herkend. Controleer de e-mailtekst.';
           return;
