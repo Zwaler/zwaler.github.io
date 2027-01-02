@@ -35,6 +35,13 @@
       const orderSales = sales.filter(sale => String(sale.shipment || sale.shipmentId || sale.orderId || '') === shipment);
       const cardSales = orderSales.filter(sale => !sale.shippingLine);
       const order = shipments.find(item => String(item.shipment) === shipment);
+      if (row.cells[3]) {
+        const amount = order?.total != null
+          ? Number(order.total)
+          : orderSales.reduce((total, sale) => total + Number(sale.revenue || 0), 0);
+        const text = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(amount);
+        if (row.cells[3].textContent !== text) row.cells[3].textContent = text;
+      }
       const summary = row.querySelector('summary');
       if (summary) {
         const count = cardSales.reduce((total, sale) => total + Number(sale.qty || 0), 0);
