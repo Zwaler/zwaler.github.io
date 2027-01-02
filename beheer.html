@@ -1,3 +1,132 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voorraadbeheer</title><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="supabase-config.js"></script><script src="cloud.js"></script></head><body><header><h1>🃏 Voorraadbeheer</h1><a href="./">← Dashboard</a></header><main><div class="panel"><label>Zoeken<input id="search" placeholder="Kaart, set of locatie"></label><table><thead><tr><th>Kaart</th><th>Set</th><th>Collectie</th><th>Aantal</th><th>Locatie</th><th>Actie</th></tr></thead><tbody id="rows"></tbody></table></div></main><script>
-(async()=>{await mtgReady;let db=TCG.load();db.items??=[];const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function render(){const q=document.getElementById('search').value.toLowerCase();document.getElementById('rows').innerHTML=db.items.filter(i=>[i.name,i.set,i.location].some(x=>String(x||'').toLowerCase().includes(q))).slice(0,500).map(i=>`<tr><td>${esc(i.name)}</td><td>${esc(i.set)}</td><td>${esc(db.collections?.find(c=>c.id===i.collection)?.name)}</td><td>${i.qty}</td><td>${esc(i.location)}</td><td><button data-edit="${esc(i.id)}">Wijzigen</button><button data-delete="${esc(i.id)}">Verwijderen</button></td></tr>`).join('')}document.getElementById('search').oninput=render;document.getElementById('rows').onclick=async e=>{const edit=e.target.closest('[data-edit]'),del=e.target.closest('[data-delete]'),i=db.items.find(i=>String(i.id)===String(edit?.dataset.edit||del?.dataset.delete));if(!i)return;if(del){if(!confirm(`Kaart ${i.name} verwijderen?`))return;db.items=db.items.filter(x=>x!==i)}else{const qty=prompt('Aantal',i.qty),loc=prompt('Locatie',i.location);if(qty===null||loc===null)return;const n=Number(qty);if(!Number.isSafeInteger(n)||n<0)return alert('Ongeldig aantal');i.qty=n;i.location=loc}await TCG.save(db);render()};render()})();
-</script></body></html>
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Voorraadbeheer</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
+</head>
+<body>
+  <header>
+    <h1>🃏 Voorraadbeheer</h1>
+    <a href="./">← Dashboard</a>
+  </header>
+  <main>
+    <div class="panel">
+      <label>Collectie filteren
+        <select id="collectionFilter">
+          <option value="">Alle collecties</option>
+        </select>
+      </label>
+      <button type="button" id="deleteCollectionItems" disabled>Alle kaarten uit geselecteerde collectie verwijderen</button>
+      <label>Zoeken<input id="search" placeholder="Kaart, set of locatie"></label>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Kaart</th><th>Set</th><th>Collectie</th><th>Aantal</th><th>Locatie</th><th>Actie</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
+  </main>
+  <script>
+    (async () => {
+      await mtgReady;
+      const $ = id => document.getElementById(id);
+      const db = TCG.load();
+      db.collections ??= [];
+      db.items ??= [];
+      const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+
+      function render() {
+        const collectionId = $('collectionFilter').value;
+        const query = $('search').value.toLowerCase();
+        const collection = db.collections.find(c => String(c.id) === collectionId);
+        $('deleteCollectionItems').disabled = !collection;
+        $('rows').innerHTML = db.items
+          .filter(item => !collectionId || String(item.collection) === collectionId)
+          .filter(item => {
+            const collectionName = db.collections.find(c => String(c.id) === String(item.collection))?.name;
+            return [item.name, item.set, item.location, collectionName]
+              .some(value => String(value || '').toLowerCase().includes(query));
+          })
+          .slice(0, 500)
+          .map(item => `<tr>
+            <td>${esc(item.name)}</td><td>${esc(item.set)}</td>
+            <td>${esc(db.collections.find(c => String(c.id) === String(item.collection))?.name)}</td>
+            <td>${esc(item.qty)}</td><td>${esc(item.location)}</td>
+            <td><button type="button" data-edit="${esc(item.id)}">Wijzigen</button>
+                <button type="button" data-delete="${esc(item.id)}">Verwijderen</button></td>
+          </tr>`).join('');
+      }
+
+      $('collectionFilter').innerHTML += db.collections
+        .map(collection => `<option value="${esc(collection.id)}">${esc(collection.name)}</option>`)
+        .join('');
+      $('search').addEventListener('input', render);
+      $('collectionFilter').addEventListener('change', render);
+
+      $('deleteCollectionItems').addEventListener('click', async () => {
+        const collection = db.collections.find(c => String(c.id) === $('collectionFilter').value);
+        if (!collection) return;
+        const itemsToDelete = db.items.filter(item => String(item.collection) === String(collection.id));
+        if (!itemsToDelete.length) {
+          $('status').textContent = `Er zijn geen voorraadkaarten in "${collection.name}".`;
+          return;
+        }
+        if (!confirm(`Verwijder alle ${itemsToDelete.length} voorraadregels uit "${collection.name}"? De collectie zelf blijft bestaan.`)) return;
+
+        const originalItems = db.items;
+        db.items = db.items.filter(item => String(item.collection) !== String(collection.id));
+        try {
+          await TCG.save(db);
+          $('status').textContent = `${itemsToDelete.length} voorraadregels uit "${collection.name}" verwijderd.`;
+          render();
+        } catch (error) {
+          db.items = originalItems;
+          $('status').textContent = `Opslaan mislukt: ${error.message}`;
+        }
+      });
+
+      $('rows').addEventListener('click', async event => {
+        const edit = event.target.closest('[data-edit]');
+        const del = event.target.closest('[data-delete]');
+        const id = edit?.dataset.edit || del?.dataset.delete;
+        const item = db.items.find(entry => String(entry.id) === String(id));
+        if (!item) return;
+
+        const originalItems = db.items;
+        const originalItem = {...item};
+        if (del) {
+          if (!confirm(`Kaart ${item.name} verwijderen?`)) return;
+          db.items = db.items.filter(entry => entry !== item);
+        } else {
+          const qty = prompt('Aantal', item.qty);
+          const location = prompt('Locatie', item.location);
+          if (qty === null || location === null) return;
+          const quantity = Number(qty);
+          if (!Number.isSafeInteger(quantity) || quantity < 0) return alert('Ongeldig aantal');
+          item.qty = quantity;
+          item.location = location;
+        }
+
+        try {
+          await TCG.save(db);
+          $('status').textContent = 'Wijzigingen opgeslagen.';
+          render();
+        } catch (error) {
+          db.items = originalItems;
+          Object.assign(item, originalItem);
+          $('status').textContent = `Opslaan mislukt: ${error.message}`;
+        }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
