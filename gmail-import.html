@@ -124,7 +124,16 @@
         const date=new Date(Number(internalDate));
         return Number.isFinite(date.getTime())?date.toISOString().slice(0,10):'';
       }
-      function countryFrom(text){return text.match(/^(?:Country|Land(?: van bestelling)?):\s*(.+)$/im)?.[1]?.trim()||text.split(/Contents:/i)[0].split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)||''}
+      function countryFrom(text){
+        const explicit=text.match(/^(?:Country|Land(?: van bestelling)?):\s*(.+)$/im)?.[1]?.trim();
+        if(explicit)return explicit;
+        const status=text.match(/^Status:\s*.+$/im);
+        if(!status)return '';
+        const tracking=text.slice(status.index+status[0].length).search(/^\s*Tracking\s*:\s*$/im);
+        const end=tracking>=0?status.index+status[0].length+tracking:text.search(/Contents:/i);
+        const block=text.slice(status.index+status[0].length,end>=0?end:text.length);
+        return block.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)||'';
+      }
       function isDomestic(country){return ['netherlands','nederland'].includes(String(country||'').trim().toLowerCase())}
       function inspectOrder(text){
         const shipment=text.match(/Shipment\s+(\d+)/i)?.[1];
